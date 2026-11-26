@@ -68,7 +68,7 @@ class ProjectMember(Base):
 
 
 class Dataset(Base):
-    """One uploaded debug zip (its parsed lgd_recovery data is stored as a blob)."""
+    """One uploaded debug zip (its parsed run-off data is stored as a blob)."""
     __tablename__ = "datasets"
     __table_args__ = (UniqueConstraint("project_id", "sha256", name="uq_dataset_project_sha"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

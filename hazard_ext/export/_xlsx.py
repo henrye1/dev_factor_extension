@@ -14,30 +14,26 @@ import xlsxwriter
 
 from .tables import final_marginals
 
-NAVY = "#1F3A5F"
+NAVY = "#0E1889"
 
 # Every format any export uses, by name. Each workbook creates the set once with formats().
 FORMAT_SPECS: dict[str, dict] = {
     "title": {"bold": True, "font_size": 14, "font_color": NAVY},
-    "bold": {"bold": True},
-    "note": {"italic": True, "font_color": "#555555"},
+    "bold": {"bold": True, "font_color": NAVY},
+    "note": {"italic": True, "font_color": "#7F7F7F"},
     "wrap": {"text_wrap": True, "valign": "top"},
-    "warn": {"font_color": "#9C5700", "bg_color": "#FFEB9C", "text_wrap": True},
+    "warn": {"font_color": "#8A5A00", "bg_color": "#FFF1CC", "text_wrap": True},
     "head": {"bold": True, "bg_color": NAVY, "font_color": "white", "text_wrap": True, "valign": "top", "border": 1},
-    "input": {"font_color": "#0000FF", "bg_color": "#DDEBF7", "border": 1},
-    "input_money": {"font_color": "#0000FF", "bg_color": "#DDEBF7", "border": 1, "num_format": "#,##0"},
-    "input_pct": {"font_color": "#0000FF", "bg_color": "#DDEBF7", "border": 1, "num_format": "0.00%"},
     "int": {"num_format": "0"},
     "money": {"num_format": "#,##0"},
     "pct": {"num_format": "0.00%"},
-    "lgd": {"num_format": "0.0000"},
-    "lgd_b": {"num_format": "0.0000", "bold": True},
-    "lgd6": {"num_format": "0.000000"},
+    "lgd": {"num_format": "0.0000000"},
     "num": {"num_format": "0.000000"},
-    "sci": {"num_format": "0.00E+00"},
+    "sci": {"num_format": "0.000E+00"},
     "tri": {"num_format": "0.00000%"},
     "text": {},
 }
+BASE_FONT = {"font_name": "Calibri", "font_size": 10}
 
 # plain write() never turns text into a formula or a link; formulas go through write_formula
 _SAFE_OPTIONS = {"nan_inf_to_errors": True, "strings_to_formulas": False, "strings_to_urls": False}
@@ -46,7 +42,7 @@ _SAFE_OPTIONS = {"nan_inf_to_errors": True, "strings_to_formulas": False, "strin
 def formats(wb, **overrides: dict) -> dict:
     """Create the named formats on ``wb``. Keyword arguments replace or add specs by name."""
     specs = {**FORMAT_SPECS, **overrides}
-    return {name: wb.add_format(spec) for name, spec in specs.items()}
+    return {name: wb.add_format({**BASE_FONT, **spec}) for name, spec in specs.items()}
 
 
 def build_xlsx(fill: Callable[[xlsxwriter.Workbook], None], *, streaming: bool = True) -> bytes:
@@ -144,7 +140,7 @@ def write_marginals_sheet(ws, f: dict, title: str, res, k_max: int) -> None:
     ws.write_string(1, 0, "TermStep", f["head"])
     ws.write_string(1, 1, "Source", f["head"])
     ws.write_string(1, 2, "LGD final", f["head"])
-    ws.write_string(1, 3, f"Σ steps 1–{k_max}", f["head"])
+    ws.write_string(1, 3, f"Σ steps 1 to {k_max}", f["head"])
     for k in range(k_max):
         ws.write_number(1, 4 + k, k + 1, f["head"])
     for i in range(M.shape[0]):
@@ -159,9 +155,10 @@ def write_marginals_sheet(ws, f: dict, title: str, res, k_max: int) -> None:
     ws.set_column(2, 3, 11)
     ws.set_column(4, 3 + k_max, 9)
     ws.freeze_panes(2, 4)
+    ws.autofilter(1, 0, 1 + M.shape[0], 3 + k_max)
 
 
 def marginals_title(label: str, res) -> str:
     return (f"{label}: marginal recoveries by TermStep for the remaining steps (final basis: own extended row "
-            f"to LastTS {res.config['last_ts']}, base row rolled forward beyond). Cash in remaining step k as % "
-            f"of the balance at the TermStep; blank past MaxBucket {res.config['max_bucket']}.")
+            f"while observed, to TermStep {res.n}; TermStep 1's curve rolled forward beyond). Cash in remaining "
+            f"step k as % of the balance at the TermStep; blank past MaxBucket {res.config['max_bucket']}.")

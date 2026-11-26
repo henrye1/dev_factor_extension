@@ -30,18 +30,18 @@ def _project_state(db: Session, pid: int) -> dict:
     results = {(r.scenario_id, r.dataset_id): r for r in db.execute(
         select(Result).join(Scenario, Scenario.id == Result.scenario_id).where(Scenario.project_id == pid)).scalars()}
     return {
-        "zips": [{"name": d.name, "id": d.id, "category": d.category, "observed_termsteps": d.profile.get("max_ts"),
-                  "rate_in_file": d.profile.get("implied_rate"), "vintage_filter_available": bool(d.profile.get("vintage_filter")),
-                  "first_vintage": d.profile.get("cohort_first"), "last_vintage": d.profile.get("cohort_last"),
-                  "report_month": d.profile.get("report_month")} for d in datasets],
+        "zips": [{"name": d.name, "id": d.id, "category": d.category, "last_bucket": d.profile.get("last_bucket"),
+                  "rate_in_file": d.profile.get("rate_in_file"), "last_month_in_data": d.profile.get("report_month_data"),
+                  "first_vintage": d.profile.get("cohort_first"), "last_vintage": d.profile.get("cohort_last")} for d in datasets],
         "scenarios": [{"name": s.name, "id": s.id, "description": s.description, "params": s.params,
                        "overrides": {by_id[o.dataset_id].name: o.params for o in s.overrides if o.dataset_id in by_id}}
                       for s in scenarios],
         "headline": [{"scenario": s.name, "zip": d.name, "status": r.status if r else "not run",
                       "out_of_date": bool(r and r.stale),
                       "lgd_selected": (r.summary or {}).get("lgd_selected") if r and r.status == "ok" else None,
-                      "lgd_file": (r.summary or {}).get("lgd_file") if r and r.status == "ok" else None,
-                      "method": (r.summary or {}).get("method_label") if r and r.status == "ok" else None}
+                      "lgd_orig": (r.summary or {}).get("lgd_orig") if r and r.status == "ok" else None,
+                      "shape": (r.summary or {}).get("shape_label") if r and r.status == "ok" else None,
+                      "model_status": (r.summary or {}).get("status") if r and r.status == "ok" else None}
                      for s in scenarios for d in datasets for r in [results.get((s.id, d.id))]],
     }
 
@@ -55,19 +55,22 @@ def _result_reader(db: Session, pid: int):
         r = db.get(Result, (s.id, d.id))
         if r is None or r.status != "ok":
             return {"error": "This scenario has not been run for this zip" if r is None else "The run failed: " + r.error}
+        if r.stale and "lgd_ll" not in (r.summary or {}):
+            return {"error": "This result was computed with an earlier version of the model; run the scenario again"}
         pay = r.payload
         L = pay["lgd_ts"]
         rows = []
         for t in termsteps[:40]:
             if 1 <= t <= len(L["ts"]):
                 i = t - 1
-                rows.append({"termstep": t, "lgd_final": L["lgd_final"][i], "lgd_file": L["lgd_file"][i],
-                             "source": L["source"][i], "lgd_within_valuation_horizon": L["lgd_valuation_horizon"][i]})
+                rows.append({"termstep": t, "lgd_final": L["lgd_final"][i], "source": L["source"][i],
+                             "lgd_own": L["lgd_own"][i], "lgd_derived": L["lgd_derived"][i]})
         return {"scenario": scenario, "zip": zip_name, "out_of_date": r.stale, "averages": pay["averages"],
-                "config": {k: pay["config"].get(k) for k in ("rate", "lam", "gam", "mu", "sigma", "half_life", "last_ts",
-                                                           "target_ts", "max_bucket", "method_label", "vintage_filter", "report_month",
-                                                           "vintage_start_effective", "cohorts_included", "cohorts_total")},
-                "warnings": pay["warnings"], "rows": rows, "effective_params": r.effective_params}
+                "config": {k: pay["config"].get(k) for k in ("status", "rate", "lam", "mu", "sigma", "alpha", "beta",
+                                                           "on_bound", "report_month", "target_ts", "max_bucket",
+                                                           "shape_label", "vintage_filter", "vintage_start",
+                                                           "cohorts_included", "cohorts_total")},
+                "checks": pay["checks"], "rows": rows, "effective_params": r.effective_params}
     return read
 
 

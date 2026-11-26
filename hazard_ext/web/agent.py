@@ -21,24 +21,17 @@ log = logging.getLogger("hazard_ext")
 MAX_TOOL_ROUNDS = 8
 
 GLOSSARY = """Parameters of a scenario (the JSON key, then what people call it):
-- target_ts: "Target TermStep", "target", "LGD table length". The last TermStep in the LGD table.
-- max_bucket: "MaxBucket", "max bucket", "max step", "maximum bucket", "how far the tail runs". The last bucket every row is extended to.
-- horizon2: "valuation horizon" (months). horizon: "short horizon", "12-month horizon".
-- method: 1 = exponential, 2 = power law, 3 = log-normal ("lognormal", "the client's curve form"). The old
-  reference-curve shape no longer exists; method 3 now means log-normal.
-- min_exposure_mode: "abs" (Rand) or "pct" (% of TermStep 1 opening exposure). min_exposure: "MinExposure", "credibility cut".
-- window: "window", "W", "anchor window" (buckets). fit_start: "FitStart". ref_ts: "reference TermStep for lambda/gamma".
-- fit_solver: "lm" (Levenberg–Marquardt on the recovery scale weighted by bucket number, "the client's fit",
-  "weighted fit", the default) or "ols" ("log-linear", "least squares on logs", "the workbook fit", "SLOPE fit").
-- lambda_override / gamma_override: numbers or null for fitted. mu_override / sigma_override: the log-normal μ and σ
-  (on ln b), numbers or null for fitted. floor: "hazard floor".
-- base_ts: "base TermStep", "base row". last_ts: "LastTS", "last own row", null = last observed TermStep.
-- event_type: "EventType". rate: "discount rate" as a fraction (0.1771 = 17.71%), null = implied by the file.
-- vintage_years: "last N years of vintages", "vintages from the last 10 years" (an integer); vintage_start: "vintages
-  from 2016-08", a month as "YYYY-MM". Set one or the other, never both; null = all vintages. A zip needs vintage
-  data (vintage_filter_available in get_state); otherwise say the zip must be uploaded again.
-- report_date: "report date", "reporting period" as "YYYY-MM". "Last N years" counts back from it; null = the
-  last month in the zip's runoff data (report_month in get_state).
+- shape: "exp" (exponential), "logn" (log-normal, "lognormal") or "ll" (log-logistic, "loglogistic"). The tail shape used.
+- target_ts: "Target TermStep", "target", "LGD table length". The last TermStep in the LGD table. Never above max_bucket.
+- max_bucket: "MaxBucket", "extension horizon", "how far the tail runs". Recoveries are counted to this month.
+- min_exposure: "MinExposure", "credibility cut", in Rand.
+- window: "window", "W", "anchor window" (months). fit_start: "FitStart", "fit starts at month".
+- event_type: "EventType", null = the first in the data. rate: "discount rate" as a fraction (0.258 = 25.8%),
+  null = InterestRate in debug.json.
+- vintage_years: "last N years of vintages" (an integer), counted back from the report date; null = all vintages.
+- report_date: "report date", a month as "YYYY-MM"; null = the last month in the data.
+There are no overrides of the fitted parameters, no floor, no horizons and no fit-solver switch: the three shapes are
+always fitted to TermStep 1 by the same weighted Levenberg-Marquardt fit as the workbook.
 Zips are also called cohorts or categories; a zip's category is its label (11, 15, 22, 23, 25, 44, ALL).
 """
 
@@ -49,12 +42,12 @@ signed-in analyst read results and change assumptions.
 Rules:
 - To change any assumption you MUST call propose_change. Never claim a change was made; a proposal is
   applied only after the user confirms it in the app. Say "proposed" rather than "done".
-- A change for one zip is a per-zip override (scope "zip"); a change for every zip is a scenario change
+- A change for one zip is a per-zip change (scope "zip"); a change for every zip is a scenario change
   (scope "scenario"). If the user names a zip, use scope "zip". If they say "all zips" or name no zip
   while looking at the project page, use scope "scenario". When it is genuinely unclear which scenario
   or which parameter they mean, ask one short question instead of guessing.
 - Use the exact scenario and zip names from the project state. Parameter values must respect the bounds
-  in the glossary and the app (TermSteps and buckets 1 to 2000; MinExposure in Rand or a percentage).
+  in the glossary and the app (TermSteps and buckets 1 to 2000; MinExposure in Rand).
 - Keep replies short and concrete: name the scenario, zip, parameter, old value and new value. Use plain
   numbers. Do not use markdown headings.
 - Read tools (get_state, get_result) are free to use; call them before answering questions about figures.

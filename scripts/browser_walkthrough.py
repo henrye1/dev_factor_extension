@@ -52,14 +52,14 @@ def main(base: str, email: str, password: str, out: str) -> int:
         page.get_by_role("heading", name="Scenarios").wait_for()
         page.wait_for_timeout(1800)
 
-        # scenario 1: workbook defaults with a longer horizon
+        # scenario 1: workbook defaults with a longer extension horizon
         page.get_by_role("button", name="New scenario").click()
         page.get_by_label("Name", exact=True).fill("Log-normal 360")
         page.get_by_role("button", name="Create scenario").click()
         page.get_by_label("Target TermStep", exact=True).wait_for()
         page.get_by_label("Target TermStep", exact=True).fill("360")
         page.get_by_label("MaxBucket", exact=True).fill("480")
-        page.locator("select#p_method").select_option("3")
+        page.locator("select#p_shape").select_option("logn")
         page.get_by_role("button", name="Save changes").click()
         page.get_by_text("Scenario saved").wait_for()
         page.wait_for_timeout(600)
@@ -76,16 +76,15 @@ def main(base: str, email: str, password: str, out: str) -> int:
         page.get_by_text("7 of 7 zips run").wait_for(timeout=600_000)
         shot("04_scenario")
 
-        # scenario 2: a copy using the exponential shape and a percentage credibility cut
+        # scenario 2: a copy using the exponential shape and a lower credibility cut
         page.locator(".crumbs a").nth(1).click()
         page.get_by_role("heading", name="Scenarios").wait_for()
         page.locator("tr", has_text="Log-normal 360").get_by_role("button", name="Copy").click()
-        page.get_by_label("Name of the copy", exact=True).fill("Exponential, 0.5% cut")
+        page.get_by_label("Name of the copy", exact=True).fill("Exponential, R50m cut")
         page.get_by_role("button", name="Copy scenario").click()
-        page.get_by_label("Method", exact=True).wait_for()
-        page.locator("select#p_method").select_option("1")
-        page.locator("select#p_min_exposure_mode").select_option("pct")
-        page.get_by_label("MinExposure (credibility cut)", exact=True).fill("0.5")
+        page.get_by_label("Tail shape", exact=True).wait_for()
+        page.locator("select#p_shape").select_option("exp")
+        page.get_by_label("Credibility cut, MinExposure (R)", exact=True).fill("50000000")
         page.locator("select#p_vintages").select_option("years")
         page.get_by_label("Number of years", exact=True).fill("10")
         page.get_by_role("button", name="Save and run all zips").click()

@@ -120,15 +120,15 @@ def get_project(access: Access = Depends(project_access()), db: Session = Depend
     legacy = sum(1 for r in db.execute(
         select(Result).join(Scenario, Scenario.id == Result.scenario_id)
         .where(Scenario.project_id == p.id, Result.status == "ok", Result.stale.is_(True))).scalars()
-        if (r.effective_params or {}).get("method") == 3 and is_legacy_result(r))
+        if is_legacy_result(r))
     return {
         "id": p.id, "name": p.name, "description": p.description, "role": access.role,
         "datasets": [dataset_out(d) for d in datasets],
         "scenarios": [{"id": s.id, "name": s.name, "description": s.description,
                        "updated_at": iso(s.updated_at)} for s in scenarios],
         "curves": curve_rows(db, p.id),
-        # results that still hold the removed reference-curve method's figures (need running again)
-        "legacy_method3": legacy,
+        # results computed by the model before 20 Nov 2026 (need running again)
+        "legacy_results": legacy,
     }
 
 
@@ -246,7 +246,7 @@ def upload_datasets(request: Request, files: list[UploadFile] = File(...),
                 raise ParseError(f"The file is larger than the {settings.max_upload_mb} MB limit")
             sha = digest.hexdigest()
             dup = db.execute(select(Dataset).where(Dataset.project_id == pid, Dataset.sha256 == sha)).scalar_one_or_none()
-            if dup is not None and (dup.profile or {}).get("has_runoff") and "lgd_file_ts1" in ((dup.profile or {}).get("tie_out") or {}):
+            if dup is not None and "structure_ok" in (dup.profile or {}):
                 raise ParseError(f"This zip is already in the project as '{dup.name}'")
             up.file.seek(0)
             data = parse_zip(up.file)
@@ -254,9 +254,8 @@ def upload_datasets(request: Request, files: list[UploadFile] = File(...),
             key = f"p{pid}/{uuid.uuid4().hex}.npz"
             store.put(key, data.to_bytes())
             if dup is not None:
-                # the same zip, stored before runoff_triangle was read or before the load-time
-                # tie-out existed: replace the parsed data in place so the zip keeps its id, name,
-                # overrides and results (now out of date)
+                # the same zip, stored by an earlier version: replace the parsed data in place so the
+                # zip keeps its id, name, per-zip changes and results (now out of date)
                 old_key = dup.blob_key
                 dup.blob_key, dup.profile, dup.meta, dup.size_bytes = key, profile, data.meta, size
                 dup.uploaded_by, dup.uploaded_at = access.user.id, utcnow()
@@ -264,7 +263,7 @@ def upload_datasets(request: Request, files: list[UploadFile] = File(...),
                 db.commit()
                 _drop_blobs(request, [old_key])
                 outcomes.append({"filename": filename, "ok": True, "updated": True, "dataset": dataset_out(dup),
-                                 "message": "Updated with vintage data"})
+                                 "message": "Updated for the current model"})
                 continue
             base = f"VB{data.category}" if data.category else PurePath(filename).stem
             ds = Dataset(project_id=pid, name=_unique_name(db, pid, base), category=data.category,
@@ -357,7 +356,7 @@ def upload_curves(file: UploadFile = File(...), kind: str = Form("applied"), bas
     outstanding each month).
     """
     if kind == "shape":
-        raise HTTPException(422, "Reference curves are no longer used: method 3 is the log-normal shape fitted to "
+        raise HTTPException(422, "Reference curves are no longer used: the tail shapes are fitted to "
                                  "the zip's own data. Upload the client's curves as applied curves for comparison")
     if kind not in CURVE_KINDS:
         raise HTTPException(422, "kind must be applied")

@@ -9,7 +9,6 @@ from sqlalchemy.orm import Session
 from ...engine.core import EngineError
 from ...export._xlsx import safe_name
 from ...export.curves_xlsx import build_curves_workbook
-from ...export.formula_xlsx import build_formula_workbook
 from ...export.results_xlsx import build_results_bundle, build_results_workbook
 from ...export.summary_xlsx import build_summary_workbook
 from ...export.tables import TABLES, csv_table
@@ -51,7 +50,8 @@ def _scenario_results(db: Session, pid: int, scenario_id: int) -> tuple[Scenario
 @router.get("/projects/{pid}/results/{sid}/{did}/export")
 def export_result(sid: int, did: int, request: Request, kind: str = "values", table: str = "results",
                   access: Access = Depends(project_access()), db: Session = Depends(get_db)):
-    """kind = values (Excel, values only), formula (Excel, live formulas) or csv (one table)."""
+    """kind = values (Excel) or csv (one table). The formula version of the model is the slim
+    workbook itself: paste the zip's runoff_triangle.csv into it."""
     r = result_or_404(db, access.project.id, sid, did)
     if r.status != "ok":
         raise HTTPException(400, "This result has an error and cannot be exported: " + r.error)
@@ -60,18 +60,14 @@ def export_result(sid: int, did: int, request: Request, kind: str = "values", ta
         if table not in TABLES:
             raise HTTPException(422, "table must be one of: " + ", ".join(TABLES))
         return _download(csv_table(r.payload, table), f"{stem}_{table}.csv", "text/csv; charset=utf-8")
-    if kind not in ("values", "formula"):
-        raise HTTPException(422, "kind must be values, formula or csv")
+    if kind != "values":
+        raise HTTPException(422, "kind must be values or csv")
     if r.stale:
-        # the workbook is rebuilt from the current zip and curves; a stale result was run on older ones
+        # the workbook is rebuilt from the current zip; a stale result was run on older inputs
         raise HTTPException(409, "The inputs changed after this run. Run the scenario again, then export")
     cache = request.app.state.cache
     try:
-        res = recompute(db, cache, r)
-        if kind == "values":
-            body = build_values_workbook(res, r.dataset.name, r.scenario.name, r.dataset.filename)
-        else:
-            body = build_formula_workbook(res, cache.get(r.dataset.blob_key), r.dataset.name, r.scenario.name)
+        body = build_values_workbook(recompute(db, cache, r), r.dataset.name, r.scenario.name, r.dataset.filename)
     except _EXPORT_ERRORS as exc:
         raise HTTPException(400, str(exc)) from None
     return _download(body, f"{stem}_{kind}.xlsx", XLSX)
