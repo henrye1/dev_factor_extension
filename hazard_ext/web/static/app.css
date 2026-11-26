@@ -121,6 +121,21 @@ tr.derived td { color: var(--ink-2); }
 .chip.ok { color: var(--good); border-color: #a9d5be; }
 .chip.stale { color: var(--warn-ink); background: var(--warn-bg); border-color: #e8cf8a; }
 .chip.error { color: var(--bad); background: var(--bad-bg); border-color: #e2b4b0; }
+.chip.ready { color: var(--good); background: #eef7f2; border-color: #a9d5be; font-weight: 600; letter-spacing: .04em; }
+.chip.attention { color: var(--warn-ink); background: var(--warn-bg); border-color: #e8cf8a; font-weight: 600; letter-spacing: .04em; }
+
+/* ----------------------------------------------------------------- checks */
+/* The workbook's dashboard checks: one row each, status chip then name then detail. */
+.checks { display: grid; gap: .4rem; margin-top: .6rem; }
+.checks > div { display: grid; grid-template-columns: 3.4rem 14rem 1fr; gap: .6rem; align-items: baseline; }
+.checks .k { color: var(--ink-2); }
+.checks .v { color: var(--ink); }
+.check { display: inline-block; text-align: center; font-size: .72rem; font-weight: 700; letter-spacing: .04em;
+         padding: .05rem .35rem; border-radius: 3px; border: 1px solid var(--rule-strong); }
+.check.pass { color: var(--good); background: #eef7f2; border-color: #a9d5be; }
+.check.warn { color: var(--warn-ink); background: var(--warn-bg); border-color: #e8cf8a; }
+.check.fail { color: var(--bad); background: var(--bad-bg); border-color: #e2b4b0; }
+@media (max-width: 700px) { .checks > div { grid-template-columns: 3.4rem 1fr; } .checks .v { grid-column: 2; } }
 .notice { border-left: 3px solid #d9a400; background: var(--warn-bg); color: var(--warn-ink); padding: .5rem .8rem; margin-bottom: .5rem; border-radius: 0 3px 3px 0; max-width: none; }
 .notice.error { border-left-color: var(--bad); background: var(--bad-bg); color: var(--bad); }
 .notice.info { border-left-color: var(--accent); background: var(--accent-wash); color: var(--ink); }

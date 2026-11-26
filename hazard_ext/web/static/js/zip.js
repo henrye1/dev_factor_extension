@@ -1,7 +1,7 @@
 // Results for one zip under one scenario.
 
 import { api } from "./api.js";
-import { h, clear, toast, reportError, fmt, dataTable, tabs, columnsToRows, blank, openDialog, tieOutText } from "./ui.js";
+import { h, clear, toast, reportError, fmt, dataTable, tabs, columnsToRows, blank, openDialog, checkChip } from "./ui.js";
 import { lineChart, COLORS } from "./chart.js";
 import { FIELDS, fieldSet, fieldText, paramForm } from "./params.js";
 import { helpButton } from "./help.js";
@@ -9,15 +9,15 @@ import { compareBlock } from "./compare.js";
 import { assistantEnabled, assistantPanel } from "./assistant.js";
 
 const SHAPES = [
-  { key: "lgd_exp", name: "Exponential", color: COLORS.exp, method: 1 },
-  { key: "lgd_power", name: "Power law", color: COLORS.power, method: 2 },
-  { key: "lgd_logn", name: "Log-normal", color: COLORS.logn, method: 3 },
+  { key: "lgd_exp", name: "Exponential", color: COLORS.exp, shape: "exp" },
+  { key: "lgd_logn", name: "Log-normal", color: COLORS.logn, shape: "logn" },
+  { key: "lgd_ll", name: "Log-logistic", color: COLORS.ll, shape: "ll" },
 ];
 
-function rail(avg, method) {
-  // Where each tail shape puts the exposure-weighted LGD, against the file's own figure.
-  const marks = [{ name: "Original", v: avg.lgd_file, color: COLORS.file }];
-  for (const s of SHAPES) if (avg[s.key] !== null) marks.push({ name: s.name, v: avg[s.key], color: s.color, selected: s.method === method });
+function rail(avg, shape) {
+  // Where each tail shape puts the exposure-weighted LGD, against the original LGD.
+  const marks = [{ name: "Original", v: avg.lgd_orig, color: COLORS.file }];
+  for (const s of SHAPES) if (avg[s.key] !== null) marks.push({ name: s.name, v: avg[s.key], color: s.color, selected: s.shape === shape });
   const vals = marks.map((m) => m.v);
   let lo = Math.min(...vals), hi = Math.max(...vals);
   const pad = Math.max((hi - lo) * 0.18, 0.002);
@@ -114,11 +114,12 @@ export async function zipView(pid, did, sid, ctx) {
   const head = h("div", { class: "pagehead" },
     h("div", null, h("h1", null, dataset.name),
       h("div", { class: "sub" },
-        `${dataset.category ? "Category " + dataset.category : "No category"}, TermStep 1–${p.max_ts}, last observed bucket ${p.last_obs_bucket}, ` +
-        `rate in file ${fmt.pct(p.implied_rate)}, opening exposure ${fmt.moneyShort(p.opening_exposure)}`),
-      tieOutText(p.tie_out)
-        ? h("div", { class: "sub " + (tieOutText(p.tie_out).ok ? "" : "tie-bad") }, `LGD in file, before any extension. ${tieOutText(p.tie_out).text}.`)
-        : h("div", { class: "sub muted" }, "The load-time tie-out is not available for this zip: drop it on the project again to compute it.")),
+        `${dataset.category ? "Category " + dataset.category : "No category"}, ${p.cohort_count} vintages ` +
+        `${p.cohort_first} to ${p.cohort_last}, last bucket ${p.last_bucket}, data to ${p.report_month_data}, ` +
+        `rate in file ${fmt.pct(p.rate_in_file)}, opening exposure ${fmt.moneyShort(p.opening_exposure)}`),
+      p.structure_ok === false
+        ? h("div", { class: "sub tie-bad" }, "The run-off data cannot be used: " + p.structure_problem)
+        : null),
     h("div", { class: "actions" },
       h("label", { class: "small muted", for: "zip" }, "Zip"), zipNav,
       scenario ? h("label", { class: "small muted", for: "scn" }, "Scenario") : null,
@@ -211,80 +212,86 @@ export async function zipView(pid, did, sid, ctx) {
   const pay = result.payload, avg = pay.averages, cfg = pay.config, prm = result.effective_params;
   const R = pay.results, L = pay.lgd_ts;
   if (result.legacy) {
-    // computed before the reference-curve method was replaced by log-normal: its figures are not current
+    // computed before the app was brought in line with the slim workbook: its figures are not current
     return { trail, node: h("div", null, head,
-      h("p", { class: "notice" }, "This result was computed before the reference-curve method was replaced by the log-normal method (9 October 2026). Run the scenario again to see current figures."),
+      h("p", { class: "notice" }, "This result was computed with an earlier version of the model, before the app was brought in line with the V1 workbook (20 November 2026). Run the scenario again to see current figures."),
       assumptions) };
   }
-  const hasLogn = avg.lgd_logn !== null && avg.lgd_logn !== undefined;
-  const fileLabel = cfg.lgd_file_label || "Original LGD (file)";
+  const ORIG = "Original LGD (risk suite, rebuilt)";
   const vintageLine = cfg.vintage_filter
-    ? `Vintages from ${cfg.vintage_start_effective} to ${cfg.report_month || cfg.vintage_last} (${cfg.cohorts_included} of ${cfg.cohorts_total}, ${Math.round(cfg.exposure_share * 100)}% of exposure)`
-    : cfg.vintage_first ? `All vintages (${cfg.vintage_first} to ${cfg.vintage_last}, ${cfg.cohorts_total} cohorts)` : "All vintages";
-  if (cfg.report_month) head.querySelector(".sub").append(h("div", null, `Report date ${cfg.report_month}`));
+    ? `Vintages from ${cfg.vintage_start} to ${cfg.vintage_last} (${cfg.cohorts_included} of ${cfg.cohorts_total}, ${Math.round(cfg.exposure_share * 100)}% of exposure)`
+    : `All vintages (${cfg.vintage_first} to ${cfg.vintage_last}, ${cfg.cohorts_total} vintages)`;
+  if (cfg.report_month) head.querySelector(".sub").append(h("div", null, `Report month ${cfg.report_month} (last month in the data ${cfg.report_month_data})`));
   head.querySelector(".sub").append(h("div", null, vintageLine));
 
   // ---------------------------------------------------------------- notices
+  const selShape = SHAPES.find((x) => x.shape === cfg.shape) || SHAPES[0];
   const notices = h("div");
   if (result.stale) notices.append(h("p", { class: "notice" }, "The scenario, an override or the zip's data changed after this run. The figures below are from the earlier inputs. Run again to refresh them and to export to Excel."));
   for (const w of pay.warnings) notices.append(h("p", { class: "notice" }, w));
 
   // --------------------------------------------------------------- headline
-  const tie = Math.max(Math.abs(avg.tie_max ?? 0), Math.abs(avg.tie_min ?? 0));
   const headline = h("section", { class: "block" },
     h("header", null, h("h2", null, "Exposure-weighted LGD across all TermSteps"),
       h("span", { class: "muted small" }, `Run ${fmt.date(result.computed_at)}`)),
-    rail(avg, cfg.method),
+    rail(avg, cfg.shape),
     facts([
-      ["Uplift in PV recoveries", `${fmt.signed(avg.uplift)} weighted, ${fmt.signed(avg.uplift_simple)} simple average`],
-      ["Discount rate", fmt.pct(cfg.rate)],
-      ["Fit solver", cfg.fit_solver_label || "Log-linear least squares"],
-      ["λ", `${fmt.num(cfg.lam, 4)}${prm.lambda_override !== null ? " (override)" : ""}`],
-      ["Half-life", cfg.half_life === null ? blank : `${cfg.half_life.toFixed(1)} buckets`],
-      ["γ", `${fmt.num(cfg.gam, 2)}${prm.gamma_override !== null ? " (override)" : ""}`],
-      ["Log-normal μ, σ", hasLogn ? `${fmt.num(cfg.mu, 3)}${prm.mu_override !== null ? " (override)" : ""}, ${fmt.num(cfg.sigma, 3)}${prm.sigma_override !== null ? " (override)" : ""}` : "undefined"],
-      ["Log-normal peak bucket", cfg.logn_mode === null || cfg.logn_mode === undefined ? blank : cfg.logn_mode.toFixed(1)],
-      ["Credibility cut", fmt.moneyShort(cfg.min_exposure_abs)],
-      ["Tie-out to file", tie < 1e-9 ? "0.0000" : tie.toExponential(1)],
-      ["Own rows to TermStep", String(cfg.last_ts)],
+      ["Change vs original", fmt.signed(avg.change)],
+      ["Tail shape", cfg.shape_label],
+      ["Discount rate", `${fmt.pct(cfg.rate)} (from ${cfg.rate_from})`],
+      ["λ", fmt.num(cfg.lam, 4)],
+      ["Half-life", `${cfg.half_life.toFixed(1)} months`],
+      ["Log-normal μ, σ", `${fmt.num(cfg.mu, 3)}, ${fmt.num(cfg.sigma, 3)}`],
+      ["Log-logistic α, β", `${fmt.num(cfg.alpha, 3)}, ${fmt.num(cfg.beta, 3)}`],
+      ["Credibility cut", fmt.moneyShort(cfg.min_exposure)],
+      ["Observed TermSteps", `${cfg.n_obs} of ${cfg.target_ts} to the target`],
+      [`Balance factor at TermStep ${cfg.target_ts}`, fmt.lgd(cfg.balance_factor_target)],
     ]));
+
+  // ------------------------------------------------------------------ checks
+  // The workbook's dashboard status: the checks that can flag a run that has finished.
+  const checks = h("section", { class: "block" },
+    h("header", null, h("h2", null, "Model status"),
+      h("span", { class: "chip " + (cfg.status === "READY" ? "ready" : "attention") }, cfg.status)),
+    h("div", { class: "checks" }, (pay.checks || []).map((c) =>
+      h("div", null, checkChip(c.status), h("span", { class: "k" }, c.check), h("span", { class: "v" }, c.detail)))));
 
   // ------------------------------------------------ forecast curve parameters
   // Every number behind the three forecast curves: the shape's parameters as fitted and as
   // used, and the level that anchors the shape on TermStep 1 and on the base row.
-  const TF = pay.tail_fit;
-  const baseRow = Math.max(0, Math.min(pay.n, prm.base_ts) - 1);
-  const pv = (fitted, used, over, d) => fitted === null && used === null ? "undefined"
-    : `${fmt.num(used, d)}${over ? " (override, fitted " + fmt.num(fitted, d) + ")" : ""}`;
+  const onBound = (cfg.on_bound || "").split(" ").filter(Boolean);
+  const bound = (name) => (onBound.includes(name) ? " (on bound)" : "");
   const curveRows = [
-    { shape: "Exponential", formula: "s(b) = e^(−λb)", params: `λ = ${pv(cfg.lam_fit, cfg.lam, prm.lambda_override !== null, 4)}`,
-      extra: cfg.half_life === null ? blank : `half-life ${cfg.half_life.toFixed(1)} buckets`, k: "scale_exp", sel: cfg.method === 1 },
-    { shape: "Power law", formula: "s(b) = b^(−γ)", params: `γ = ${pv(cfg.gam_fit, cfg.gam, prm.gamma_override !== null, 3)}`,
-      extra: blank, k: "scale_power", sel: cfg.method === 2 },
+    { shape: "Exponential", formula: "s(b) = e^(−λb)", params: `λ = ${fmt.num(cfg.lam, 4)}${bound("λ")}`,
+      extra: `half-life ${cfg.half_life.toFixed(1)} months`, k: "level_exp", wsse: cfg.wsse_exp, sel: cfg.shape === "exp" },
     { shape: "Log-normal", formula: "s(b) = (1/b)·exp(−(ln b − μ)² / (2σ²))",
-      params: `μ = ${pv(cfg.mu_fit, cfg.mu, prm.mu_override !== null, 3)}; σ = ${pv(cfg.sigma_fit, cfg.sigma, prm.sigma_override !== null, 3)}`,
-      extra: cfg.logn_mode === null || cfg.logn_mode === undefined ? blank : `peak at bucket ${cfg.logn_mode.toFixed(1)}, median ${cfg.logn_median.toFixed(1)}`,
-      k: "scale_logn", sel: cfg.method === 3 },
-  ].map((r) => ({ ...r, shape: r.shape + (r.sel ? " (selected)" : ""), scale1: TF[r.k][0], scaleBase: TF[r.k][baseRow] }));
+      params: `μ = ${fmt.num(cfg.mu, 3)}${bound("μ")}; σ = ${fmt.num(cfg.sigma, 3)}${bound("σ")}`,
+      extra: `peak at month ${cfg.logn_peak.toFixed(1)}`, k: "level_logn", wsse: cfg.wsse_logn, sel: cfg.shape === "logn" },
+    { shape: "Log-logistic", formula: "s(b) = (b/α)^(β−1) / (1 + (b/α)^β)²",
+      params: `α = ${fmt.num(cfg.alpha, 3)}${bound("α")}; β = ${fmt.num(cfg.beta, 3)}${bound("β")}`,
+      extra: cfg.ll_peak > 0 ? `peak at month ${cfg.ll_peak.toFixed(1)}` : "no interior peak",
+      k: "level_ll", wsse: cfg.wsse_ll, sel: cfg.shape === "ll" },
+  ].map((r) => ({ ...r, shape: r.shape + (r.sel ? " (selected)" : ""), level1: R[r.k][0] }));
   const sig6 = (v) => (v === null || v === undefined ? blank : v.toPrecision(6));
   const curveParams = h("section", { class: "block" },
-    h("header", null, h("h2", null, "Forecast curve parameters"),
+    h("header", null, h("h2", null, "Tail shape parameters"),
       h("span", { class: "muted small" },
-        `Fitted on TermStep ${prm.ref_ts}, buckets ${prm.fit_start} to ${cfg.ref_last_cred} (${cfg.fit_points} points` +
-        `${cfg.logn_points !== cfg.fit_points ? `, ${cfg.logn_points} for the log-normal` : ""}). ` +
-        `Beyond the last credible bucket, RecoveryPct(ts, b) = max(${prm.floor}, scale(ts) × s(b)).`)),
+        `Fitted on TermStep 1, months ${cfg.fit_start} to ${cfg.ref_cred} (${cfg.fit_points} points), ` +
+        "each point weighted by b ÷ mean(b). Beyond the last credible bucket, " +
+        "RecoveryPct(ts, b) = level(ts) × s(b)."),
+    ),
     dataTable([
       { label: "Shape", key: "shape" },
       { label: "Formula", key: "formula" },
-      { label: "Parameters used (fitted)", key: "params" },
+      { label: "Parameters fitted", key: "params" },
       { label: "Derived", key: "extra" },
-      { label: "Scale, TermStep 1", key: "scale1", num: true, fmt: sig6 },
-      { label: `Scale, base row ${prm.base_ts}`, key: "scaleBase", num: true, fmt: sig6 },
+      { label: "Level, TermStep 1", key: "level1", num: true, fmt: sig6 },
+      { label: "Fit error (WSSE)", key: "wsse", num: true, fmt: fmt.sci },
     ], curveRows, { plain: true, rowClass: (r) => (r.sel ? "selectedrow" : "") }));
 
   // ----------------------------------------------------------------- charts
   // charts stop at the last TermStep that has data; the tables keep every row
-  const ts = R.ts.filter((t) => t <= cfg.last_data_ts), T = L.ts;
+  const ts = R.ts, T = L.ts;
   const pts = (xs, ys) => xs.map((x, i) => [x, ys[i]]);
   const cA = h("div"), cB = h("div"), cC = h("div"), cD = h("div"), cE = h("div"), cF = h("div");
   const APPLIED = "#4a3aa7";
@@ -294,46 +301,41 @@ export async function zipView(pid, did, sid, ctx) {
     const appliedLgd = applied.available
       ? [{ name: `Client applied (${applied.label}), implied LGD`, color: APPLIED, dash: true, pts: pts(applied.ts, applied.lgd) }] : [];
     lineChart(cA, {
-      title: cfg.vintage_filter ? "LGD by TermStep: vintage subset against each tail shape" : "LGD by TermStep: file against each tail shape",
+      title: "LGD by TermStep: original against each tail shape",
       subtitle: "The gap to the dashed line is what truncation of the triangle was costing.",
       xLabel: "TermStep",
       series: [
-        { name: fileLabel, color: COLORS.file, dash: true, pts: pts(ts, R.lgd_file) },
+        { name: ORIG, color: COLORS.file, dash: true, pts: pts(ts, R.lgd_orig) },
         { name: "Exponential", color: COLORS.exp, pts: pts(ts, R.lgd_exp) },
-        { name: "Power law", color: COLORS.power, pts: pts(ts, R.lgd_power) },
-        ...(hasLogn ? [{ name: "Log-normal", color: COLORS.logn, pts: pts(ts, R.lgd_logn) }] : []),
+        { name: "Log-normal", color: COLORS.logn, pts: pts(ts, R.lgd_logn) },
+        { name: "Log-logistic", color: COLORS.ll, pts: pts(ts, R.lgd_ll) },
         ...(applied.available ? [{ name: `Client applied (${applied.label}), implied LGD`, color: APPLIED, dash: true,
           pts: pts(ts, applied.lgd.slice(0, ts.length)) }] : []),
       ],
     });
     lineChart(cB, {
-      title: `Uplift in PV recoveries by TermStep (${cfg.method_label.toLowerCase()})`,
-      subtitle: "Selected PV recoveries less the observed-only PV, as a share of the balance at that TermStep.",
+      title: `Change vs original by TermStep (${cfg.shape_label.toLowerCase()})`,
+      subtitle: "Selected LGD less the original LGD rebuilt from the observed buckets alone.",
       xLabel: "TermStep",
-      series: [{ name: "Uplift", color: SHAPES[cfg.method - 1].color, pts: pts(ts, R.uplift) }],
+      series: [{ name: "Change", color: selShape.color, pts: pts(ts, R.change) }],
     });
     lineChart(cC, {
       title: `LGD to TermStep ${cfg.target_ts}`,
-      subtitle: `Own observed-and-extended rows to TermStep ${cfg.last_ts}, then rolled forward from row ${prm.base_ts}.`,
+      subtitle: `Each TermStep's own row to TermStep ${cfg.n_obs}, then TermStep 1's cash curve rolled forward.`,
       xLabel: "TermStep",
-      refs: [{ x: cfg.last_ts, label: "LastTS" }],
+      refs: [{ x: cfg.n_obs, label: "Last observed" }],
       series: [
-        { name: fileLabel, color: COLORS.file, dash: true, pts: pts(T, L.lgd_file) },
-        { name: "Derived from base row", color: SHAPES[cfg.method - 1].color, pts: pts(T, L.derived_selected) },
+        { name: "Own row", color: COLORS.file, dash: true, pts: pts(T, L.lgd_own) },
+        { name: "Derived from TermStep 1", color: selShape.color, pts: pts(T, L.lgd_derived) },
         { name: "Final", color: COLORS.final, width: 2.5, pts: pts(T, L.lgd_final) },
         ...appliedLgd,
       ],
     });
     lineChart(cD, {
-      title: "Lifetime LGD against horizon LGD",
-      subtitle: `Recoveries counted to MaxBucket, within ${prm.horizon2} months, and within ${prm.horizon} months.`,
+      title: "Balance factor by TermStep",
+      subtitle: "The share of TermStep 1's balance still outstanding, from its cash curve. The derived rows divide by it.",
       xLabel: "TermStep",
-      series: [
-        // one measure at three horizons: shades of the ink, longest horizon darkest
-        { name: "Lifetime (final)", color: COLORS.final, width: 2.5, pts: pts(T, L.lgd_final) },
-        { name: `Within ${prm.horizon2} months`, color: "#5b6b8c", pts: pts(T, L.lgd_valuation_horizon) },
-        { name: `Within ${prm.horizon} months`, color: "#a3adc2", pts: pts(T, L.lgd_short_horizon) },
-      ],
+      series: [{ name: "Balance factor", color: COLORS.final, pts: pts(T, L.balance_factor) }],
     });
     drawCurve(1);
     drawCompare();
@@ -347,16 +349,16 @@ export async function zipView(pid, did, sid, ctx) {
       const c = await api.get(`/projects/${pid}/results/${sid}/${did}/curve?ts=${t}`);
       if (token !== curveToken) return;
       lineChart(cE, {
-        title: `RecoveryPct by bucket at TermStep ${c.ts}`,
-        subtitle: "Log scale. Observed buckets are kept to the last credible bucket; each shape continues from there.",
-        xLabel: "Bucket", yLog: true,
+        title: `RecoveryPct by month at TermStep ${c.ts}`,
+        subtitle: "Log scale. Observed months are kept to the last credible bucket; each shape continues from there.",
+        xLabel: "Month since default", yLog: true,
         control: [h("span", null, "TermStep"), tsInput],
         refs: [{ x: c.last_cred, label: "Last credible" }],
         series: [
           { name: "Observed", color: COLORS.final, dots: true, pts: pts(c.bucket, c.observed) },
           { name: "Exponential", color: COLORS.exp, pts: pts(c.bucket, c.exp) },
-          { name: "Power law", color: COLORS.power, pts: pts(c.bucket, c.power) },
-          ...(hasLogn ? [{ name: "Log-normal", color: COLORS.logn, pts: pts(c.bucket, c.logn) }] : []),
+          { name: "Log-normal", color: COLORS.logn, pts: pts(c.bucket, c.logn) },
+          { name: "Log-logistic", color: COLORS.ll, pts: pts(c.bucket, c.ll) },
           ...(c.applied ? [{ name: `Client applied (${c.applied_label})`, color: APPLIED, dash: true, pts: pts(c.bucket, c.applied) }] : []),
         ],
       });
@@ -383,53 +385,45 @@ export async function zipView(pid, did, sid, ctx) {
   }
 
   // ----------------------------------------------------------------- tables
-  const sel = SHAPES[cfg.method - 1].key;
+  const sel = selShape.key;
   const lgdCol = (label, key) => ({ label, key, num: true, fmt: fmt.lgd, cls: key === sel ? "sel" : "" });
+  const six = (v) => (v === null || v === undefined ? blank : v.toPrecision(6));
+  // the Results sheet, column for column
   const resultsTable = () => dataTable([
     { label: "TermStep", key: "ts", num: true },
-    { label: "Exposure at ts (R)", key: "exposure", num: true, fmt: fmt.money },
-    lgdCol(fileLabel, "lgd_file"),
-    lgdCol("Replica LGD", "lgd_replica"),
-    { label: "Tie-out", key: "tie_out", num: true, fmt: fmt.sci },
-    { label: "File LGD floor", key: "file_floor_gap", num: true, fmt: (v) => (v === null ? blank : v > 1e-12 ? v.toFixed(6) : "0") },
-    lgdCol("LGD exponential", "lgd_exp"), lgdCol("LGD power", "lgd_power"), lgdCol("LGD log-normal", "lgd_logn"),
-    { label: "LGD selected", key: "lgd_selected", num: true, fmt: fmt.lgd, cls: "sel" },
-    lgdCol("Uplift in recoveries", "uplift"),
-    lgdCol(`LGD within ${prm.horizon} months`, "lgd_horizon"),
-    lgdCol("Undiscounted, observed", "undisc_observed"), lgdCol("Undiscounted, selected", "undisc_selected"),
-    { label: "Last credible bucket", key: "last_cred", num: true },
-    { label: "Buckets added", key: "buckets_added", num: true },
-  ], columnsToRows(R));
-  const dsel = ["derived_exp", "derived_power", "derived_logn"][cfg.method - 1];
-  const dCol = (label, key) => ({ label, key, num: true, fmt: fmt.lgd, cls: key === dsel ? "sel" : "" });
-  const lgdTable = () => dataTable([
-    { label: "TermStep", key: "ts", num: true },
-    { label: "Source", key: "source" },
-    { label: "LGD final", key: "lgd_final", num: true, fmt: fmt.lgd, cls: "sel" },
-    lgdCol(fileLabel, "lgd_file"),
-    lgdCol("Own-row LGD", "lgd_own"),
-    dCol("Derived, exponential", "derived_exp"), dCol("Derived, power", "derived_power"), dCol("Derived, log-normal", "derived_logn"),
-    lgdCol("Validation (own − derived)", "validation"),
-    lgdCol("Balance factor", "balance_factor"),
-    lgdCol(`LGD within ${prm.horizon2} months`, "lgd_valuation_horizon"),
-    lgdCol(`LGD within ${prm.horizon} months`, "lgd_short_horizon"),
-    lgdCol("Undiscounted remaining", "undisc_remaining"),
-    { label: "Exposure at ts (R)", key: "exposure", num: true, fmt: fmt.money },
-  ], columnsToRows(L), { rowClass: (r) => (r.source === "derived" ? "derived" : "") });
-  const six = (v) => (v === null ? blank : v.toPrecision(6));
-  const tailTable = () => dataTable([
-    { label: "TermStep", key: "ts", num: true },
+    { label: "Exposure at default (R)", key: "exposure", num: true, fmt: fmt.money },
     { label: "Last observed bucket", key: "last_obs", num: true },
     { label: "Last credible bucket", key: "last_cred", num: true },
-    { label: "Window start", key: "win_start", num: true },
-    { label: "Window end", key: "win_end", num: true },
-    { label: "Buckets in window", key: "n_win", num: true },
-    { label: "Σ observed over window", key: "sum_obs", num: true, fmt: six },
-    { label: "Scale, exponential", key: "scale_exp", num: true, fmt: six },
-    { label: "Scale, power", key: "scale_power", num: true, fmt: six },
-    { label: "Scale, log-normal", key: "scale_logn", num: true, fmt: six },
-  ], columnsToRows(pay.tail_fit));
-  const s = pay.lgd_ts_summary;
+    { label: "Anchor window starts", key: "win_start", num: true },
+    { label: "Observed PV to last credible", key: "obs_pv", num: true, fmt: fmt.lgd },
+    { label: "Original LGD before floor", key: "lgd_orig_unfloored", num: true, fmt: fmt.lgd },
+    { label: ORIG, key: "lgd_orig", num: true, fmt: fmt.lgd },
+    { label: "Observed recoveries in window", key: "win_sum", num: true, fmt: six },
+    { label: "Level exponential", key: "level_exp", num: true, fmt: six },
+    { label: "Level log-normal", key: "level_logn", num: true, fmt: six },
+    { label: "Level log-logistic", key: "level_ll", num: true, fmt: six },
+    lgdCol("LGD exponential", "lgd_exp"), lgdCol("LGD log-normal", "lgd_logn"), lgdCol("LGD log-logistic", "lgd_ll"),
+    { label: "LGD selected", key: "lgd_selected", num: true, fmt: fmt.lgd, cls: "sel" },
+    { label: "Change vs original", key: "change", num: true, fmt: fmt.lgd },
+    { label: "Months added by the tail", key: "months_added", num: true },
+  ], columnsToRows(R));
+  // the LGD_Target sheet
+  const lgdTable = () => dataTable([
+    { label: "TermStep", key: "ts", num: true },
+    { label: "Balance factor (TermStep 1 curve)", key: "balance_factor", num: true, fmt: fmt.lgd },
+    { label: "Own-row LGD (Results)", key: "lgd_own", num: true, fmt: fmt.lgd },
+    { label: "Derived LGD (TermStep 1 rolled forward)", key: "lgd_derived", num: true, fmt: fmt.lgd },
+    { label: "LGD FINAL", key: "lgd_final", num: true, fmt: fmt.lgd, cls: "sel" },
+    { label: "Source", key: "source" },
+    { label: "Own row less derived", key: "own_less_derived", num: true, fmt: fmt.lgd },
+  ], columnsToRows(L), { rowClass: (r) => (r.source === "Derived" ? "derived" : "") });
+  // the Fit sheet: TermStep 1's points and their weights
+  const fitTable = () => dataTable([
+    { label: "Bucket b", key: "b", num: true },
+    { label: "RecoveryPct, TermStep 1", key: "r", num: true, fmt: six },
+    { label: "Weight (b ÷ mean b)", key: "weight", num: true, fmt: (v) => fmt.num(v, 4) },
+  ], columnsToRows(pay.fit));
+  const gaps = L.own_less_derived.filter((v) => v !== null && v !== undefined);
   const tables = h("section", { class: "block" },
     h("header", null, h("h2", null, "Tables"),
       h("div", { class: "actions" },
@@ -437,21 +431,19 @@ export async function zipView(pid, did, sid, ctx) {
         result.stale
           ? h("button", { type: "button", disabled: true, title: "Run the scenario again to export to Excel" }, "Excel, values")
           : h("a", { class: "btn", href: `${base}/export?kind=values`, onclick: dl("Building the values workbook…") }, "Excel, values"),
-        result.stale
-          ? h("button", { type: "button", disabled: true, title: "Run the scenario again to export to Excel" }, "Excel, live formulas")
-          : h("a", { class: "btn", href: `${base}/export?kind=formula`, onclick: dl("Building the formula workbook. Large zips take up to a minute…") }, "Excel, live formulas"),
         h("a", { class: "btn", href: `${base}/export?kind=csv&table=results`, onclick: dl("Preparing the CSV…") }, "CSV, results"),
         h("a", { class: "btn", href: `${base}/export?kind=csv&table=lgd_ts`, onclick: dl("Preparing the CSV…") }, "CSV, LGD to Target"),
-        h("a", { class: "btn", href: `${base}/export?kind=csv&table=tail_fit`, onclick: dl("Preparing the CSV…") }, "CSV, tail fit"),
+        h("a", { class: "btn", href: `${base}/export?kind=csv&table=fit`, onclick: dl("Preparing the CSV…") }, "CSV, fit"),
         h("a", { class: "btn", href: `/api/projects/${pid}/export/results?scenario_id=${sid}`, title: "One workbook with these tables for every cohort under this scenario",
           onclick: dl(`Building the all-cohorts workbook for ${scenario.name}…`) }, "Excel, all cohorts"))),
     tabs([
       { label: `LGD to TermStep ${cfg.target_ts}`, render: () => h("div", null,
-          facts([["Validation, own row less derived", `${fmt.signed(s.validation_min)} to ${fmt.signed(s.validation_max)}`],
-                 [`Balance factor at TermStep ${cfg.target_ts}`, fmt.lgd(s.balance_factor_target)]]),
+          facts([["Own row less derived", gaps.length
+                    ? `${fmt.signed(Math.min(...gaps))} to ${fmt.signed(Math.max(...gaps))}` : blank],
+                 [`Balance factor at TermStep ${cfg.target_ts}`, fmt.lgd(cfg.balance_factor_target)]]),
           h("div", { class: "small" }, " "), lgdTable()) },
       { label: "Results by TermStep", render: resultsTable },
-      { label: "Tail fit", render: tailTable },
+      { label: "Fit", render: fitTable },
       { label: "Parameters used", render: () => paramTable(prm, result.overrides) },
     ]));
 
@@ -460,7 +452,7 @@ export async function zipView(pid, did, sid, ctx) {
                        canApply: canEdit, onApplied: ctx.route }) : null;
   return {
     trail,
-    node: h("div", null, head, notices, assumptions, headline, curveParams,
+    node: h("div", null, head, notices, assumptions, headline, checks, curveParams,
       h("div", { class: "charts" }, cA, cC, cE, cB, cD, cF), tables, assistant),
     after: drawCharts,
   };

@@ -1,12 +1,11 @@
 # LGD Tail Extension
 
-A web app that automates the hazard-rate bucket extension framework. Upload several
-risk-suite debug zips, define scenarios, run them, and view and export the extended LGD for
-each zip.
+A web app that automates the LGD tail extension framework. Upload several risk-suite debug
+zips, define scenarios, run them, and view and export the extended LGD for each zip.
 
-It reproduces the hand-built workbooks (`Nutun_HazardRate_Bucket_Extension_Framework_VB44_1.xlsx`,
-`..._VB22.xlsx`) to 13 decimal places. Only `lgd_recovery.csv` and `debug.json` are read from
-a zip.
+It reproduces `LGD_Tail_Extension_Slim_Prototype_VBA_V1.xlsm` step for step: every TermStep's
+LGD matches the workbook to at least 8 decimal places. Only `runoff_triangle.csv` and
+`debug.json` are read from a zip, as the workbook reads them.
 
 ## Run it on this PC
 
@@ -32,8 +31,21 @@ Which database it uses depends on `.env`:
   Sign in with `ADMIN_EMAIL` and `ADMIN_PASSWORD` from `.env`, then change the password.
 - **No `.env`**: the app uses a SQLite file and the parsed zips under `.\data`. Sign in as
   `admin@local` with password `change-me-now`, then change the password.
- The script creates a Python 3.12 virtual environment in
+
+The script creates a Python 3.12 virtual environment in
 `%USERPROFILE%\.venvs\dev_factor_extension` if it is missing; it lives outside OneDrive on purpose.
+
+### One zip, no web app
+
+```powershell
+python scripts\run_zip.py "debug (11).zip"
+python scripts\run_zip.py "debug (11).zip" --shape exp --years 5 --report 2025-12
+```
+
+It prints the report month, the vintages used, the status and its three checks, the original
+LGD and the LGD under each shape with the selected one marked, and the change in basis points,
+then writes the values workbook next to the zip. The options are the ten settings below;
+`--help` lists them.
 
 ## How it is used
 
@@ -41,93 +53,108 @@ Which database it uses depends on `.env`:
    *Members and curves*. Roles: viewer (read and export), editor (upload, edit, run),
    owner (also manage members). An administrator creates user accounts under *Users*.
 2. **Zips.** Drop the debug zips on the project page. Each becomes a zip named after its
-   `Category1` (VB44, VBALL and so on).
-3. **Scenario.** A scenario is a named set of the Config parameters. It applies to every zip.
-   Any zip can be given its own value for any parameter under *Per-zip overrides*.
+   `Category1` (VB44, VBALL and so on). The run-off structure is tested on upload.
+3. **Scenario.** A scenario is a named set of the ten Control-sheet settings. It applies to
+   every zip. Any zip can be given its own value for any setting under *Per-zip overrides*.
 4. **Run.** *Save and run all zips* on the scenario, or *Run all scenarios* on the project.
    A failure on one zip is reported against that zip and does not stop the others.
 5. **Results.** The project page shows exposure-weighted selected LGD for every zip and
-   scenario. Select a figure to open that zip: headline LGD under each shape, six charts,
-   the Results, LGD-to-Target and Tail-fit tables, and the downloads.
-6. **Export.** Per zip and scenario: Excel with values, Excel with live formulas (same
-   sheets and defined names as the hand-built workbooks), and CSV of each table. Per
-   project: a summary workbook with one row per zip and scenario (headline, horizon and
-   decay figures), LGD by TermStep in long and wide form, scenario deltas against the first
-   scenario, cumulative recovery curves next to the reference and client applied curves,
-   exposure and credibility by TermStep, a chart per zip, and one sheet per zip and scenario
-   of marginal recoveries by TermStep for the first 120 remaining steps.
+   scenario. Select a figure to open that zip: headline LGD under each shape, the model
+   status and its checks, the fitted shape parameters, six charts, the Results,
+   LGD-to-Target and Fit tables, and the downloads.
+6. **Export.** Per zip and scenario: an Excel workbook of values laid out like the workbook
+   (Summary, Results, LGD_Target, Fit, Chart_Data, Charts, Obs_R, Obs_E) and a CSV of each
+   table. Per project: a summary workbook with one row per zip and scenario, LGD by TermStep
+   in long and wide form, scenario deltas against the first scenario, cumulative recovery
+   curves next to the client's applied curves, exposure and credibility by TermStep, a chart
+   per zip, and one sheet per zip and scenario of marginal recoveries by TermStep for the
+   first 120 remaining steps.
 
-### Parameters
+There is no formula export: V1 is the formula version of the model. Paste the zip's
+`runoff_triangle.csv` into its Runoff_Input sheet.
 
-| Parameter | Default | Meaning |
-|---|---|---|
-| Target TermStep | 300 | The LGD table runs from TermStep 1 to this |
-| MaxBucket | 420 | Buckets are extended to this index |
-| Valuation horizon | 120 | LGD is also given within this many months |
-| Short horizon | 12 | The 12-month basis |
-| Method | 1 | 1 exponential, 2 power law, 3 log-normal |
-| MinExposure | R100m | Credibility cut, as Rand or as % of TermStep 1 opening exposure |
-| Window W | 12 | Last W credible buckets set the tail level |
-| Hazard floor | 0 | Minimum RecoveryPct on the tail |
-| Reference TermStep | 1 | Row whose tail is fitted for λ and γ |
-| FitStart | 24 | Start of the regression window |
-| Fit solver | lm | lm = weighted Levenberg–Marquardt on the recovery scale (as the client), ols = log-linear least squares (as the hand-built workbooks) |
-| λ, γ override | empty | Empty = fitted |
-| Log-normal μ, σ override | empty | Empty = fitted; with one given, the other is still fitted |
-| Base TermStep | 1 | Row rolled forward beyond LastTS |
-| LastTS | empty | Empty = last observed TermStep |
-| EventType | Lifetime | Block of `lgd_recovery` used |
-| Discount rate | empty | Empty = the rate implied by each file |
-| Vintages | all | Last N years ending with the report date, or vintages from a month (YYYY-MM) |
-| Report date | empty | Month (YYYY-MM) that "last N years" counts back from; empty = the last month in the zip's runoff data |
+### Settings
 
-### The three tail methods
+One setting for each input on the workbook's Control sheet. The workbook's two vintage inputs
+(the dropdown and the number of years) are one setting here: leave it blank for all vintages.
 
-All three shapes are fitted to the zip's own data on the same points (the reference TermStep row
-from FitStart to its last credible bucket) and scaled on the same anchor window. Nothing is taken
-from the client.
-
-| Method | Shape | Fitted parameters | Log-linear solver (`ols`) |
+| Control sheet | Setting | Default | Meaning |
 |---|---|---|---|
-| 1 | Exponential e^(−λb) | λ | least squares of ln R on b |
-| 2 | Power law b^(−γ) | γ | least squares of ln R on ln b |
-| 3 | Log-normal (1/b)·exp(−(ln b − μ)²/(2σ²)) | μ, σ | least squares of ln R + ln b on ln b and (ln b)² |
+| Discount rate (p.a.) | `rate` | empty | Annual rate for discounting; empty = `InterestRate` in `debug.json`. The monthly factor is v = (1 + rate)^(−1/12) |
+| Vintages; Years | `vintage_years` | empty | Keep vintages from the report month less N years plus one month; empty = all vintages |
+| Report date | `report_date` | empty | Report month (YYYY-MM); empty = the last month in the zip's run-off data |
+| Credibility cut, MinExposure (R) | `min_exposure` | R100m | A bucket is credible while its exposure is at least this, in Rand |
+| Anchor window (months) | `window` | 12 | The last W credible buckets set the level of the tail |
+| Fit starts at month | `fit_start` | 24 | First month of TermStep 1 used to fit the shapes |
+| Extension horizon, MaxBucket | `max_bucket` | 420 | Recoveries are counted to this month since default |
+| Target TermStep | `target_ts` | 300 | LGD is produced for TermStep 1 to this; it cannot be beyond MaxBucket |
+| Tail shape | `shape` | `logn` | `exp` exponential, `logn` log-normal, `ll` log-logistic |
+| (not on the workbook) | `event_type` | empty | EventType in the run-off data; empty = the first one, which is what the workbook always uses |
 
-**Fit solver.** From 13 October 2026 a scenario chooses how the parameters are fitted. The
-default, `lm`, is the client's own method: a weighted Levenberg–Marquardt fit of c × shape to
-RecoveryPct on the recovery scale, each bucket weighted by its bucket number so later buckets
-count more (`hazard_ext/engine/fit.py`, pure numpy, started from the log-linear estimate). The
-level c is discarded because every row is re-levelled on its own anchor window; only the shape
-parameters are kept. `ols` is the log-linear least-squares fit in the table, which reproduces the
-hand-built workbooks' SLOPE cells. Scenarios saved before the parameter existed were stamped
-`ols` at start-up so their results did not move. On cohort 44 the two solvers give λ of 0.0528
-(ols) against the weighted fit's value shown on the results page; the formula workbook carries
-`lm` parameters as values, since an iterative fit cannot be a live formula.
+A scenario holds these ten. A per-zip override inside a scenario can set any of them
+differently for one zip, which is how zips are compared side by side.
 
-The log-normal has the functional form of the client's industry curves, so its fitted μ and σ can
-be compared with the client's parameters. It replaced the earlier "reference curve shape" on
-9 October 2026: scenarios saved on the old method 3 keep the number, now mean log-normal, and are
-flagged to run again. Where the fit is undefined (the tail is not concave in ln b, or fewer than
-three points remain) the log-normal columns are blank and a run on method 3 fails with a clear
-message. In the formula workbook the fit is written with SLOPE and INTERCEPT helper rows on
-`Tail_Fit`, so it recalculates without array formulas.
+### The three tail shapes
 
-### Vintage windows
+All three are fitted to the zip's own data on the same points — TermStep 1 from the fit start
+to its last credible bucket, where RecoveryPct is above zero — and each TermStep is levelled on
+its own anchor window. Nothing is taken from the client.
 
-Each zip's `runoff_triangle.csv` holds the exposure of every default vintage (CohortDate) by month
-since default. The app reads it on upload, rebuilds the recovery triangle from it and checks that
-the rebuilt triangle reproduces `lgd_recovery.csv` to within rounding; only zips that pass can be
-filtered. A scenario (or a zip's override) can then choose which vintages feed the triangle: the
-last N years ending with the report date, or every vintage from a month. The report date is the last
-month observed in the zip's runoff data (the risk suite's LgdMaxDate, shown on upload and with every
-result) unless the scenario sets `report_date`. Before 20 October 2026 "last N years" counted back
-from the zip's newest vintage, so results stored on it before then are marked out of date once at
-start-up. The method is written up for model validation in
-`docs/LGD_Tail_Extension_Model_Validation_Documentation.pdf`. With
-a filter the "Original" LGD is the LGD of the rebuilt subset, labelled "LGD (vintages from …)",
-the formula workbook's `Raw_Debug` holds the rebuilt rows, and the project page marks the cell.
-Zips uploaded before 9 October 2026 hold no runoff data: drop the same zip on the project again
-and it is updated in place, keeping its id, overrides and results (marked out of date).
+| Shape | s(b) | Searched on | Range |
+|---|---|---|---|
+| Exponential | e^(−λb) | ln λ | ln 0.0001 to ln 2 |
+| Log-normal | (1/b)·exp(−(ln b − μ)²/(2σ²)) | μ and ln σ | μ −5 to 15; σ 0.05 to 8 |
+| Log-logistic | (b/α)^(β−1) / (1 + (b/α)^β)² | ln α and ln β | α 1 to 3000; β 1 to 20 |
+
+**The fit** is the workbook's `LM_FIT` macro, step for step (`hazard_ext/engine/fit.py`, pure
+numpy): each point weighted by b ÷ mean(b) so later months count more, a coarse grid for the
+starting point, then 60 Levenberg–Marquardt steps minimising Σ w × (level × s(b) − R)² with the
+level solved exactly at every trial point, inside the ranges above. A parameter that finishes on
+the edge of its range is reported as not identified by the data (the workbook's BoundNote).
+Fewer than three points stops the run.
+
+### Report date and vintage window
+
+Each zip's `runoff_triangle.csv` holds the balance of every default vintage (CohortDate) by
+month since default. The app builds the observed triangle from it: for a TermStep and bucket it
+sums, over the kept vintages still observed at that bucket, the balance at the TermStep and the
+cash collected in the bucket.
+
+The report month is the one typed on the scenario, or else the last month in the data, found by
+adding each vintage's last bucket to its own month and taking the latest result. With "last N
+years" the first vintage kept is the report month less N years plus one month: a report month of
+2025-12 with 5 years keeps vintages from 2021-01. If the window would start after the newest
+vintage the run stops and says so. The report date moves the vintage window only; it does not
+truncate the data. The method is written up for model validation in
+`docs/LGD_Tail_Extension_Model_Validation_Documentation.pdf`.
+
+### The checks and the model status
+
+The workbook's dashboard carries nine checks. Here a problem that makes a run meaningless stops
+it with a plain message instead, so a result that exists has already passed those. Three remain
+on every result, as on the dashboard:
+
+| Check | When it is not PASS |
+|---|---|
+| Fit window | WARN below 5 months fitted (below 3 stops the run) |
+| Parameters identified | WARN when a parameter finishes at the edge of its search range |
+| Balance factor at target | FAIL when TermStep 1's curve recovers the whole balance before the Target |
+
+The status is READY when all three pass and ATTENTION otherwise.
+
+### Where the app deliberately differs from the workbook
+
+All four only show at the edges and never change a normal run.
+
+1. **No size limits.** The workbook holds 150 vintages, 361 months and 600 buckets.
+2. **Problems stop the run.** A broken run-off triangle, an empty vintage window, a Target
+   beyond MaxBucket, or fewer than three months to fit stop the run with a message. The
+   workbook shows FAIL or `#N/A` and carries on.
+3. **Credibility cut of zero.** With MinExposure at 0 the workbook counts credible buckets to
+   the edge of its 361 columns; the app counts to the last observed bucket. At any positive cut
+   they are identical.
+4. **Row order.** The app does not need the run-off rows sorted; the workbook's row check
+   relies on the file's order.
 
 ### Client applied recovery curves
 
@@ -137,45 +164,43 @@ monthly rates are a share of the balance at default (face value) or of the balan
 outstanding each month; the app converts the latter to the face basis. Each zip is matched to the
 curve whose label equals its category. The results charts then show a dashed "Client applied"
 line: on the RecoveryPct chart the curve rolled forward to the chosen TermStep, and on the LGD
-charts the LGD it implies at the file's discount rate. Applied curves never enter the calculation
-and never mark results out of date. The same page has a comparison section: pick a cohort, scenario
-and TermStep to see the observed data, our three fitted tails and the client's curve on one chart,
-on either the face-value or the outstanding-balance basis, with a cumulative recovery table.
-Below it, "Download curves" produces one workbook per scenario with final LGD by TermStep for
-every cohort, each cohort's marginal recovery curve on both bases next to the client's applied
-curve, cumulative recovery, and a sheet per cohort of marginal recoveries by
+charts the LGD it implies at the result's discount rate. Applied curves never enter the
+calculation and never mark results out of date. The same page has a comparison section: pick a
+cohort, scenario and TermStep to see the observed data, our three fitted tails and the client's
+curve on one chart, on either the face-value or the outstanding-balance basis, with a cumulative
+recovery table. Below it, "Download curves" produces one workbook per scenario with final LGD by
+TermStep for every cohort, each cohort's marginal recovery curve on both bases next to the
+client's applied curve, cumulative recovery, and a sheet per cohort of marginal recoveries by
 TermStep for the first 120 remaining steps.
 
 ### The assistant
 
 With `ANTHROPIC_API_KEY` set in `.env`, an "Assistant" button appears on the project and results
-pages. Type an instruction such as "set MaxBucket to 60 on the Exponential scenario" or "give VB44
-a LastTS of 77", or a question such as "what is the LGD for VB44 at TermStep 60 under Power law".
+pages. Type an instruction such as "set MaxBucket to 480 on the Log-normal scenario" or "give
+VB44 an anchor window of 24", or a question such as "what is the LGD for VB44 at TermStep 60".
 The assistant reads the project's state and results through the app's own API and, for any
 change, shows a proposal with the old and new values. Nothing changes until you confirm; the
 confirmation goes through the ordinary scenario and override endpoints with your own role, and
 then reruns. Viewers can ask but not change. Every instruction, reply and proposal is kept in the
-project's assistant log (`GET /api/projects/{id}/agent/log`). The model is `claude-opus-5-5` by
-default (`AGENT_MODEL`); an instruction costs about a cent or two.
+project's assistant log (`GET /api/projects/{id}/agent/log`). The model is set by `AGENT_MODEL`;
+an instruction costs about a cent or two.
 
-### Two things the app reports that the workbooks did not
+### Upgrading from the earlier model
 
-- **Tie-out at load.** When a zip is uploaded the app recomputes the LGD from the observed
-  buckets, with no extension, discounted at the rate in the file, and shows the result next to
-  the rate on the project page and the zip page: the TermStep 1 LGD in the file (the figure the
-  risk suite reports at term 0 days, 47.8951% for cohort 44), the exposure-weighted LGD, whether
-  the recomputed figure ties to `1 − CumulativeSumPV` on every TermStep (it ties to 1e-15 on all
-  seven zips of 2 October 2026), whether the triangle rebuilt from `runoff_triangle.csv` ties
-  too, and how many TermSteps the risk suite floored. This is the evidence that the data was
-  loaded correctly before any assumption is applied. Zips stored before 13 October 2026 show
-  "Re-upload to compute": drop the same zip on the project again and it is updated in place.
-- **File LGD floor.** The risk suite floors each TermStep's LGD at the previous TermStep's
-  LGD. Where that bites, the file's LGD is not `1 − CumulativeSumPV`. The app shows the file
-  value as "Original LGD", reports the gap in its own column, and measures the tie-out
-  against `1 − CumulativeSumPV`, which always ties to zero. The extended LGD is not floored.
-- **Warnings** when the Target is below the observed range, the balance factor reaches zero, the
-  decay regression has too few points or is not concave in ln b (log-normal undefined), and, with
-  a vintage filter, the window used and whether a Rand MinExposure cuts credibility early.
+The app was brought in line with the V1 workbook on 20 November 2026. A start-up migration
+(`migrate_slim` in `hazard_ext/web/runner.py`) runs by itself, is safe to repeat, and:
+
+- turns the old `method` into `shape` (1 → `exp`, 3 → `logn`; the power law, 2, is gone and
+  falls back to the default shape);
+- drops a MinExposure stated as a percentage, so the Rand default applies;
+- removes every retired setting from scenarios and per-zip overrides;
+- marks every result computed by the old model as out of date.
+
+After deploying, press *Run all* once per project. Check any scenario that used a percentage
+MinExposure or a "Vintages from" month: both are gone and the scenario's meaning has changed.
+A zip uploaded before 9 October 2026 was stored without its run-off triangle and asks to be
+uploaded again; dropping the same zip on the project replaces it in place, keeping its id, name,
+per-zip values and results.
 
 ## Hosting: Supabase and a container host
 
@@ -263,16 +288,19 @@ the app refuses to start unless `SESSION_SECRET` is at least 32 characters.
 - Sign-in is limited to 8 failures per account and 40 per address in 15 minutes.
 - A user who is not a member of a project gets "not found" for everything in it.
 - Uploads are refused before the body is read when the user is not signed in or the request
-  is over `MAX_UPLOAD_MB`. A zip's `lgd_recovery.csv` may be at most 600 MB uncompressed and
-  TermStep and BucketIndex must be whole numbers from 1 to 2000.
+  is over `MAX_UPLOAD_MB`. A zip's `runoff_triangle.csv` may be at most 600 MB uncompressed,
+  and the run-off structure test (StructOK) refuses a triangle with gaps, negative balances,
+  a vintage that does not start at bucket 0 or one that comes back from zero.
 - Names typed by users are written to Excel as text, never as formulas.
 - Excel exports of a result that is out of date are refused until the scenario is run again.
 
 ### What has and has not been tested
 
-Tested: the engine against both workbooks; all seven zips; the API on SQLite; both Excel
-exports; the formula export recalculated in Excel; the front end in Edge; and the app running
-from this PC against the Supabase project (sign-in, upload, run, every export, delete).
+Tested: the engine against V1, recalculated in LibreOffice with its `LM_FIT` macro running —
+the seven sign-off scenarios and every TermStep of zip 11, all within 1e-8; the fit on curves
+with known answers; the report date and vintage window; broken and malicious files; 60 random
+settings; the API on SQLite; the exports cell by cell; the start-up migration; sign-in
+security; the assistant; and the front end driven in Edge through the whole flow.
 
 Not tested: Supabase Storage against a real bucket (its requests are tested against a stub)
 and the Docker build, because Docker was not running. From South Africa each request to the
@@ -283,32 +311,26 @@ London database takes one to two seconds; hosting the app in or near London remo
 ```powershell
 $py = "$env:USERPROFILE\.venvs\dev_factor_extension\Scripts\python.exe"
 & $py -m pip install -r requirements-dev.txt
-& $py -m pytest -q                      # 241 tests, about two minutes
+& $py -m pytest -q                      # 195 tests; they need "debug (11).zip" and "debug (44).zip" in this folder
 ```
 
 | Path | Purpose |
 |---|---|
-| `hazard_ext/engine/` | Zip parser with the runoff rebuild (`parse.py`), parameters, applied-curve helpers, the calculation (`core.py`). No web or database code |
-| `hazard_ext/export/` | Values workbook, formula workbook, CSV and summary |
+| `hazard_ext/engine/` | Zip parser and run-off structure test (`parse.py`), the ten settings (`params.py`), the workbook's LM fit (`fit.py`), applied-curve helpers, the calculation one function per sheet (`core.py`). No web or database code |
+| `hazard_ext/export/` | Values workbook, CSV, per-scenario results, summary and curves |
 | `hazard_ext/web/` | FastAPI app: settings, models, security, storage, routers, static front end |
 | `migrations/001_init.sql` | Postgres schema, generated by `scripts/make_migration.py` |
 | `migrations/002_app_role.sql` | Rights and policies for the app's database role |
 | `migrations/003_applied_curves.sql` | Adds the kind and basis columns for applied curves (applied 3 October 2026) |
 | `migrations/004_agent_log.sql` | The assistant's log table (applied 3 October 2026) |
-| `migrations/005_three_methods.sql` | Optional: the one-off clean-up for the switch to log-normal; the app also does it at start-up |
-| `tests/golden/` | Inputs and expected outputs extracted from the two example workbooks |
-| `scripts/extract_golden.py` | Rebuilds the golden fixtures from the workbooks |
-| `scripts/excel_recalc.ps1`, `compare_recalc.py` | Recalculate a formula export in Excel and compare with the engine |
+| `migrations/005_three_methods.sql` | Optional: the one-off clean-up for the earlier switch to log-normal; the app also does it at start-up |
+| `tests/golden/workbook_v1.json` | V1's own figures: the seven sign-off scenarios and every TermStep of zip 11 |
+| `scripts/run_zip.py` | Runs one zip from the command line and writes its values workbook |
 | `scripts/browser_walkthrough.py` | Drives the running app in Edge through the whole flow with the seven zips |
 | `scripts/supabase_setup.py` | Sets up the linked Supabase project and writes `.env` |
 | `scripts/smoke_test.py` | Checks a running app end to end through its API, then cleans up |
 | `docs/superpowers/` | Design specs (2 October: the app; 9 October: three methods and vintage windows) and the implementation plan |
+| `docs/*.docx` | **Superseded.** The two scenario-selector manuals describe the methods, overrides, floor and horizons that were removed on 20 November 2026. The Help page in the app (`#/help`) is the current text |
 | `docs/LGD_Tail_Extension_Model_Validation_Documentation.pdf` | The method written up for model validation (20 October): stages, design choices, reconciliation to the validation workbook |
-
-The formula workbook differs from the hand-built ones in two ways. `Hazard_Obs` reads
-`Raw_Debug` by position through a `Raw_Index` sheet instead of one `SUMIFS` per cell, which
-would be unusable on the 329-TermStep zips. `Results` has two extra columns for the file LGD
-floor. A block pasted into `Raw_Debug` must keep the delivered row order; `Raw_Index` column D
-flags any TermStep that does not.
 
 Fonts: IBM Plex Sans, SIL Open Font License (`hazard_ext/web/static/fonts/OFL.txt`).

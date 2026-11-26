@@ -1,8 +1,8 @@
 // Project home: the scenario-by-zip matrix, the zips and the scenarios.
 
 import { api } from "./api.js";
-import { h, clear, toast, reportError, openDialog, confirmDialog, field, fmt, dataTable, tieOutCell, tieOutText } from "./ui.js";
-import { METHODS, vintageText } from "./params.js";
+import { h, clear, toast, reportError, openDialog, confirmDialog, field, fmt, dataTable, structureCell } from "./ui.js";
+import { SHAPES, vintageText } from "./params.js";
 import { applyFilters, compareBlock, filterBar, loadView, saveView } from "./compare.js";
 import { assistantEnabled, assistantPanel } from "./assistant.js";
 
@@ -36,10 +36,11 @@ export async function projectView(pid, ctx) {
     if (c.status === "ok") {
       td.append(
         h("div", { class: "lgd" }, fmt.lgd(sm.lgd_selected)),
-        h("div", { class: "delta" }, `from ${fmt.lgd(sm.lgd_file)}, uplift ${fmt.signed(sm.uplift)}`),
-        h("div", { class: "delta" }, sm.method_label, c.has_override ? ", overridden" : ""));
+        h("div", { class: "delta" }, `from ${fmt.lgd(sm.lgd_orig)}, change ${fmt.signed(sm.change)}`),
+        h("div", { class: "delta" }, sm.shape_label, c.has_override ? ", overridden" : ""));
+      if (sm.status === "ATTENTION") td.append(h("span", { class: "chip attention", title: "A check on this run needs attention" }, "ATTENTION"));
       if (sm.vintage_filter) td.append(h("span", { class: "vint", title: "This run used a vintage filter" }, "vintages " + sm.vintages));
-      if (c.legacy) td.append(h("div", null, h("span", { class: "chip stale", title: "Computed with the removed reference-curve method" }, "Run again")));
+      if (c.legacy) td.append(h("div", null, h("span", { class: "chip stale", title: "Computed with an earlier version of the model" }, "Run again")));
       td.addEventListener("click", () => { location.hash = `#/p/${pid}/zip/${d.id}/${s.id}`; });
       td.tabIndex = 0;
       td.addEventListener("keydown", (ev) => { if (ev.key === "Enter") location.hash = `#/p/${pid}/zip/${d.id}/${s.id}`; });
@@ -107,8 +108,8 @@ export async function projectView(pid, ctx) {
   const uploads = h("ul", { class: "uploads" });
   const input = h("input", { type: "file", accept: ".zip", multiple: true });
   const drop = h("div", { class: "drop", tabindex: "0", role: "button" },
-    "Drop debug zips here, or click to choose. Several at once is fine. lgd_recovery.csv, runoff_triangle.csv and debug.json are read. " +
-    "Dropping a zip that is already in the project without vintage data updates it in place.", input);
+    "Drop debug zips here, or click to choose. Several at once is fine. runoff_triangle.csv and debug.json are read, as the workbook reads them. " +
+    "Dropping a zip that is already in the project replaces it in place, keeping its name and its per-zip values.", input);
   const send = async (files) => {
     const list = [...files].filter((f) => f.name.toLowerCase().endsWith(".zip"));
     if (!list.length) return toast("Choose .zip files", true);
@@ -123,10 +124,12 @@ export async function projectView(pid, ctx) {
       try {
         const [out] = await api.upload(`/projects/${pid}/datasets`, form);
         li.className = out.ok ? "good" : "bad";
-        const vint = out.ok && out.dataset.profile.vintage_filter ? `, vintages ${out.dataset.profile.cohort_first} to ${out.dataset.profile.cohort_last}` : out.ok && !out.dataset.profile.has_runoff ? ", no runoff data in the zip" : out.ok ? ", vintage filter unavailable: " + out.dataset.profile.vintage_reason : "";
-        const tie = out.ok && tieOutText(out.dataset.profile.tie_out) ? `, ${tieOutText(out.dataset.profile.tie_out).text}` : "";
+        const pf = out.ok ? out.dataset.profile : null;
+        const struct = pf && !pf.structure_ok ? `, the run-off data cannot be used: ${pf.structure_problem}` : "";
         li.lastChild.textContent = out.ok
-          ? `${out.updated ? "Updated in place" : "Added as " + out.dataset.name}: TermStep 1–${out.dataset.profile.max_ts}, rate ${fmt.pct(out.dataset.profile.implied_rate)}${tie}${vint}`
+          ? `${out.updated ? "Updated in place" : "Added as " + out.dataset.name}: ${pf.cohort_count} vintages ` +
+            `${pf.cohort_first} to ${pf.cohort_last}, last bucket ${pf.last_bucket}, data to ${pf.report_month_data}, ` +
+            `rate ${fmt.pct(pf.rate_in_file)}${struct}`
           : out.error;
         any = any || out.ok;
       } catch (err) {
@@ -162,14 +165,14 @@ export async function projectView(pid, ctx) {
   const zipTable = project.datasets.length ? dataTable([
     { label: "Zip", key: "name", fmt: (v, d) => h("div", null, h("a", { href: `#/p/${pid}/zip/${d.id}` }, v), h("div", { class: "small muted" }, d.filename)) },
     { label: "Category", key: "category" },
-    { label: "TermSteps", key: "profile", num: true, fmt: (p) => `1–${p.max_ts}` },
-    { label: "Last observed bucket", key: "profile", num: true, fmt: (p) => p.last_obs_bucket },
-    { label: "Rate in file", key: "profile", num: true, fmt: (p) => fmt.pct(p.implied_rate) },
-    { label: "LGD in file (TermStep 1)", key: "profile", num: true, fmt: (p) => tieOutCell(p.tie_out) },
+    { label: "Rows", key: "profile", num: true, fmt: (p) => fmt.int(p.rows) },
+    { label: "Last bucket", key: "profile", num: true, fmt: (p) => p.last_bucket },
+    { label: "Rate in file", key: "profile", num: true, fmt: (p) => fmt.pct(p.rate_in_file) },
     { label: "Opening exposure", key: "profile", num: true, fmt: (p) => fmt.moneyShort(p.opening_exposure) },
+    { label: "Last month in the data", key: "profile", fmt: (p) => p.report_month_data },
     { label: "LGD window", key: "parameters", fmt: (p) => (p.LgdMinDate ? `${p.LgdMinDate} to ${p.LgdMaxDate}` : "–") },
-    { label: "Vintages", key: "profile", fmt: (p) => p.vintage_filter ? `${p.cohort_first} to ${p.cohort_last} (${p.cohort_count})${p.report_month ? `, report date ${p.report_month}` : ""}`
-        : h("span", { class: "muted", title: p.has_runoff ? p.vintage_reason : "" }, p.has_runoff ? "Filter unavailable" : "Re-upload the zip to enable the vintage filter") },
+    { label: "Vintages", key: "profile", fmt: (p) => `${p.cohort_first} to ${p.cohort_last} (${p.cohort_count})` },
+    { label: "Run-off structure", key: "profile", fmt: (p) => structureCell(p) },
     ...(canEdit ? [{ label: "", key: "id", fmt: (_, d) => h("div", { class: "actions" },
         h("button", { type: "button", onclick: () => editZip(d) }, "Edit"),
         h("button", { type: "button", class: "danger", onclick: () => deleteZip(d) }, "Delete")) }] : []),
@@ -182,7 +185,7 @@ export async function projectView(pid, ctx) {
     openDialog({
       title: "New scenario",
       body: h("div", null, field("Name", name), field("Description", desc, "Optional."),
-        h("p", { class: "muted small" }, "It starts with method 1 (exponential), all vintages and the workbook defaults: Target TermStep 300, MaxBucket 420, MinExposure R100m. You set the parameters on the next page.")),
+        h("p", { class: "muted small" }, "It starts with the workbook's defaults: log-normal tail, all vintages, Target TermStep 300, MaxBucket 420, anchor window 12, fit from month 24, MinExposure R100m. You set the parameters on the next page.")),
       actions: [{ label: "Cancel" }, { label: "Create scenario", kind: "primary",
         run: async () => {
           const s = await api.post(`/projects/${pid}/scenarios`, { name: name.value, description: desc.value });
@@ -213,17 +216,17 @@ export async function projectView(pid, ctx) {
   const scTable = scenarios.length ? dataTable([
     { label: "Scenario", key: "name", fmt: (v, s) => h("div", null, h("a", { href: `#/p/${pid}/scenario/${s.id}` }, v),
         s.description ? h("div", { class: "small muted" }, s.description) : null) },
-    { label: "Method", key: "params", fmt: (p) => METHODS[p.method] },
-    { label: "Vintages", key: "params", fmt: (p) => vintageText(p) },
+    { label: "Tail shape", key: "params", fmt: (p) => SHAPES[p.shape] },
+    { label: "Vintages", key: "params", fmt: (p) => vintageText(p) + (p.report_date ? `, to ${p.report_date}` : "") },
     { label: "Target / MaxBucket", key: "params", num: true, fmt: (p) => `${p.target_ts} / ${p.max_bucket}` },
-    { label: "MinExposure", key: "params", num: true, fmt: (p) => (p.min_exposure_mode === "pct" ? `${p.min_exposure}% of opening` : fmt.moneyShort(p.min_exposure)) },
+    { label: "MinExposure", key: "params", num: true, fmt: (p) => fmt.moneyShort(p.min_exposure) },
     { label: "Overrides", key: "overrides", num: true, fmt: (o) => Object.keys(o).length || "–" },
     { label: "Results for every cohort", key: "id", fmt: (_, s) => {
         const ran = matrix.cells.some((c) => c.scenario_id === s.id && c.status === "ok");
         if (!ran) return h("span", { class: "muted small" }, "Run the scenario first");
         const dl = (bundle, label) => (ev) => { ev.preventDefault(); api.download(ev.currentTarget.href, label).catch(reportError); };
         return h("div", { class: "actions" },
-          h("a", { class: "btn", href: `/api/projects/${pid}/export/results?scenario_id=${s.id}`, title: "One workbook: every cohort's Results, LGD-to-Target and tail-fit tables, parameters and warnings",
+          h("a", { class: "btn", href: `/api/projects/${pid}/export/results?scenario_id=${s.id}`, title: "One workbook: every cohort's Results and LGD-to-Target tables, parameters and checks",
             onclick: dl("xlsx", `Building the all-cohorts workbook for ${s.name}…`) }, "Excel, all cohorts"),
           h("a", { class: "btn", href: `/api/projects/${pid}/export/results?scenario_id=${s.id}&bundle=zip`, title: "A zip holding each cohort's values workbook",
             onclick: dl("zip", `Building a values workbook for every cohort under ${s.name}…`) }, "Workbooks (zip)"));
@@ -247,8 +250,8 @@ export async function projectView(pid, ctx) {
     after: drawCompare,
     trail: [{ label: "Projects", href: "#/projects" }, { label: project.name }],
     node: h("div", null,
-      project.legacy_method3 ? h("p", { class: "notice" }, "The reference-curve method has been replaced by the log-normal method; " +
-        `scenarios that used it now run log-normal and need running again (${project.legacy_method3} result${project.legacy_method3 === 1 ? "" : "s"}).`) : null,
+      project.legacy_results ? h("p", { class: "notice" }, "The app has been brought in line with the V1 workbook. " +
+        `Results from the earlier model are out of date and need running again (${project.legacy_results} result${project.legacy_results === 1 ? "" : "s"}).`) : null,
       h("div", { class: "pagehead" },
         h("div", null, h("h1", null, project.name), project.description ? h("div", { class: "sub" }, project.description) : null),
         h("div", { class: "actions" },

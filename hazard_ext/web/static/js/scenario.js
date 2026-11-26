@@ -81,9 +81,9 @@ export async function scenarioView(pid, sid, ctx) {
     { label: "Own values for this zip", key: "id", fmt: (id) => {
         const o = scenario.overrides[String(id)];
         if (!o || !Object.keys(o).length) return h("span", { class: "muted" }, "Follows the scenario");
-        // the two vintage keys are one choice, shown as one chip
-        const chips = Object.entries(o).filter(([k]) => k !== "vintage_years" && k !== "vintage_start").map(([k, v]) => describe(k, v));
-        if ("vintage_years" in o || "vintage_start" in o) chips.push(`Vintages: ${vintageText(o)}`);
+        // the vintage choice is shown as one chip, as it is on the form
+        const chips = Object.entries(o).filter(([k]) => k !== "vintage_years").map(([k, v]) => describe(k, v));
+        if ("vintage_years" in o) chips.push(`Vintages: ${vintageText(o)}`);
         return h("div", { class: "ovr" }, chips.map((t) => h("span", { class: "kv" }, t)));
       } },
     { label: "Last run", key: "id", fmt: (id) => {

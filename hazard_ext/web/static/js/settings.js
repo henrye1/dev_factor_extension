@@ -128,29 +128,30 @@ export async function settingsView(pid, ctx) {
         series: [
           { name: "Observed", color: COLORS.final, dots: true, pts: pts(S.observed) },
           { name: name("exp", "Exponential"), color: COLORS.exp, pts: pts(S.exp) },
-          { name: name("power", "Power law"), color: COLORS.power, pts: pts(S.power) },
-          ...(S.logn ? [{ name: name("logn", "Log-normal"), color: COLORS.logn, pts: pts(S.logn) }] : []),
+          { name: name("logn", "Log-normal"), color: COLORS.logn, pts: pts(S.logn) },
+          { name: name("ll", "Log-logistic"), color: COLORS.ll, pts: pts(S.ll) },
           ...(S.applied ? [{ name: `Client applied (${c.applied_label})`, color: "#4a3aa7", dash: true, width: 2.5, pts: pts(S.applied) }] : []),
         ],
       });
       clear(cmpTable).append(
         h("p", { class: "muted small" }, `Cumulative recovery from TermStep ${ts} as a share of the balance at that TermStep: ` +
-          `our ${c.method_label.toLowerCase()} against the client's applied curve. Positive difference = we recover more.`),
+          `our ${c.shape_label.toLowerCase()} against the client's applied curve. Positive difference = we recover more.`),
         dataTable([
           { label: "Within months", key: "months", num: true },
-          { label: `Ours (${c.method_label})`, key: "ours", num: true, fmt: (v) => fmtPct(v) },
+          { label: `Ours (${c.shape_label})`, key: "ours", num: true, fmt: (v) => fmtPct(v) },
           { label: "Client applied", key: "client", num: true, fmt: (v) => fmtPct(v) },
           { label: "Difference", key: "difference", num: true, fmt: (v) => (v === null ? "–" : (v >= 0 ? "+" : "−") + (Math.abs(v) * 100).toFixed(2) + "%") },
         ], c.cumulative, { plain: true }),
         h("p", { class: "muted small" }, `The parameters behind our three curves at TermStep ${ts}. Beyond the last credible bucket, ` +
-          "RecoveryPct(ts, b) = max(floor, scale × s(b))."),
+          "RecoveryPct(ts, b) = level(ts) × s(b)."),
         dataTable([
           { label: "Shape", key: "label", fmt: (v, r) => v + (r.selected ? " (selected)" : "") },
           { label: "Formula", key: "formula" },
-          { label: "Parameters used (fitted)", key: "params", fmt: (ps) => ps.map((p) => p.used === null ? `${p.name} undefined`
-              : `${p.name} = ${p.used.toFixed(4)}${p.override ? ` (override, fitted ${p.fitted === null ? "–" : p.fitted.toFixed(4)})` : ""}`).join("; ") },
-          { label: "Fit window", key: "fit_window", fmt: (w) => `TermStep ${w.ref_ts}, buckets ${w.from} to ${w.to}, ${w.points} points` },
-          { label: `Scale at TermStep ${ts}`, key: "scale_ts", num: true, fmt: (v) => (v === null ? "–" : v.toPrecision(6)) },
+          { label: "Parameters fitted", key: "params",
+            fmt: (ps) => ps.map((p) => `${p.name} = ${p.value.toFixed(4)}`).join("; ") },
+          { label: "Fit window", key: "fit_window", fmt: (w) => `TermStep 1, months ${w.from} to ${w.to}, ${w.points} points` },
+          { label: "Fit error (WSSE)", key: "wsse", num: true, fmt: (v) => (v === null ? "–" : v.toExponential(1)) },
+          { label: `Level at TermStep ${ts}`, key: "level_ts", num: true, fmt: (v) => (v === null ? "–" : v.toPrecision(6)) },
         ], c.curve_params, { plain: true, rowClass: (r) => (r.selected ? "selectedrow" : "") }));
     } catch (err) {
       if (err.status === 404) {
@@ -203,7 +204,7 @@ export async function settingsView(pid, ctx) {
         h("p", { class: "muted" }, "The curves the client actually applies, for comparison only. Each zip is matched to the curve whose " +
           "label equals its category, and the results charts show it as a dashed line: the monthly rate rolled forward to each " +
           "TermStep, and the LGD it implies at the file's discount rate. Uploading or removing one never changes a result. " +
-          "The three tail methods (exponential, power law, log-normal) are fitted to each zip's own data and take no curve."),
+          "The three tail shapes (exponential, log-normal, log-logistic) are fitted to each zip's own data and take no curve."),
         appliedTable, h("div", { class: "small" }, "\u00a0"), appliedChart,
         canEdit ? h("div", null, h("div", { class: "small" }, "\u00a0"),
           h("div", { class: "row" },

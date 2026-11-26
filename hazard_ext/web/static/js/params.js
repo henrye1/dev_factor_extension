@@ -4,73 +4,43 @@
 import { h } from "./ui.js";
 import { helpButton } from "./help.js";
 
-export const METHODS = { 1: "1 – Exponential", 2: "2 – Power law", 3: "3 – Log-normal" };
-export const SOLVERS = { lm: "Levenberg–Marquardt, weighted by bucket (as the client)", ols: "Log-linear least squares (hand-built workbooks)" };
+export const SHAPES = { exp: "Exponential", logn: "Log-normal", ll: "Log-logistic" };
 
 // kind: int | float | select | text | month | vintage ; blank: the field may be left empty
-// A "vintage" field is one control that writes two parameters (vintage_years, vintage_start).
+// A "vintage" field is one control that writes vintage_years (empty for all vintages).
 export const FIELDS = [
-  { group: "Horizon", name: "target_ts", label: "Target TermStep", kind: "int",
-    hint: "The LGD table runs from TermStep 1 to this." },
-  { group: "Horizon", name: "max_bucket", label: "MaxBucket", kind: "int",
-    hint: "Buckets are extended to this index. Usually Target + the valuation horizon." },
-  { group: "Horizon", name: "horizon2", label: "Valuation horizon (months)", kind: "int",
-    hint: "LGD is also shown within this many months of each TermStep." },
-  { group: "Horizon", name: "horizon", label: "Short horizon (months)", kind: "int",
-    hint: "The 12-month basis." },
-
-  { group: "Tail", name: "method", label: "Method", kind: "select",
-    options: () => Object.entries(METHODS).map(([v, l]) => [Number(v), l]),
-    hint: "The shape used for the selected LGD. All three are always computed." },
-  { group: "Tail", name: "fit_solver", label: "Fit solver (how λ, γ, μ, σ are fitted)", kind: "select",
-    options: () => Object.entries(SOLVERS),
-    hint: "Levenberg–Marquardt, weighted by bucket, matches the client's curve fit. Log-linear least squares reproduces the hand-built workbooks." },
-  { group: "Tail", name: "min_exposure_mode", label: "MinExposure basis", kind: "select",
-    options: () => [["abs", "Rand amount"], ["pct", "% of TermStep 1 opening exposure"]],
-    hint: "How the credibility cut below is stated." },
-  { group: "Tail", name: "min_exposure", label: "MinExposure (credibility cut)", kind: "float",
-    hint: "Buckets with less exposure are replaced by the fitted tail." },
-  { group: "Tail", name: "window", label: "Window W (buckets)", kind: "int",
-    hint: "The last W credible buckets set the level of the tail." },
-  { group: "Tail", name: "floor", label: "Hazard floor (per bucket)", kind: "float",
-    hint: "Minimum RecoveryPct on the extended tail." },
-
-  { group: "Decay fit", name: "ref_ts", label: "Reference TermStep for the fit", kind: "int",
-    hint: "The row whose tail is fitted. 1 is the longest." },
-  { group: "Decay fit", name: "fit_start", label: "FitStart bucket", kind: "int",
-    hint: "Start of the regression window. Skips the early hump." },
-  { group: "Decay fit", name: "lambda_override", label: "λ override", kind: "float", blank: true,
-    hint: "Leave empty to use the fitted value." },
-  { group: "Decay fit", name: "gamma_override", label: "γ override", kind: "float", blank: true,
-    hint: "Leave empty to use the fitted value." },
-  { group: "Decay fit", name: "mu_override", label: "Log-normal μ override", kind: "float", blank: true,
-    hint: "Location on ln b. Leave empty to use the fitted value." },
-  { group: "Decay fit", name: "sigma_override", label: "Log-normal σ override", kind: "float", blank: true,
-    hint: "Spread on ln b, above 0. Leave empty to use the fitted value." },
-
-  { group: "Derived LGD", name: "base_ts", label: "Base TermStep", kind: "int",
-    hint: "The row rolled forward for TermSteps beyond LastTS." },
-  { group: "Derived LGD", name: "last_ts", label: "LastTS (last own row used)", kind: "int", blank: true,
-    hint: "Leave empty for the last observed TermStep. Lower it to derive thin late rows." },
-
-  { group: "Data", name: "vintages", label: "Vintages", kind: "vintage", blank: true,
-    params: ["vintage_years", "vintage_start"],
-    hint: "Which default vintages feed the triangle: all of them, the last N years ending with the report date, or vintages from a month. Needs the zip's runoff data." },
-  { group: "Data", name: "report_date", label: "Report date (YYYY-MM)", kind: "month", blank: true,
-    hint: "The month 'last N years' counts back from. Leave empty for the last month in each zip's runoff data (the risk suite's LgdMaxDate)." },
-  { group: "Data", name: "event_type", label: "EventType", kind: "select",
-    options: (ctx) => ctx.eventTypes.map((e) => [e, e]),
-    hint: "Which block of lgd_recovery is used." },
   { group: "Data", name: "rate", label: "Discount rate p.a.", kind: "float", blank: true,
-    hint: "As a fraction, for example 0.1771. Leave empty to use the rate implied by each file." },
+    hint: "As a fraction, for example 0.1771. Leave empty for the InterestRate in the zip's debug.json." },
+  { group: "Data", name: "vintages", label: "Vintages", kind: "vintage", blank: true,
+    params: ["vintage_years"],
+    hint: "Which default vintages feed the triangle: all of them, or the last N years before the report date." },
+  { group: "Data", name: "report_date", label: "Report date (YYYY-MM)", kind: "month", blank: true,
+    hint: "The month 'last N years' counts back from. Leave empty for the last month in each zip's run-off data." },
+  { group: "Data", name: "event_type", label: "EventType", kind: "select", blank: true,
+    options: (ctx) => [["", "The first in the data"], ...ctx.eventTypes.map((e) => [e, e])],
+    hint: "Which block of the run-off triangle is used. The workbook always uses the first one." },
+
+  { group: "Tail", name: "min_exposure", label: "Credibility cut, MinExposure (R)", kind: "float",
+    hint: "A bucket is credible while its exposure is at least this, in Rand. Buckets below it are replaced by the fitted tail." },
+  { group: "Tail", name: "window", label: "Anchor window W (months)", kind: "int",
+    hint: "The last W credible buckets set the level of the tail." },
+  { group: "Tail", name: "fit_start", label: "Fit starts at month", kind: "int",
+    hint: "First month of TermStep 1 used to fit the shapes. Skips the early hump." },
+  { group: "Tail", name: "shape", label: "Tail shape", kind: "select",
+    options: () => Object.entries(SHAPES),
+    hint: "The shape used for the selected LGD. All three are always fitted and reported." },
+
+  { group: "Horizon", name: "max_bucket", label: "MaxBucket", kind: "int",
+    hint: "Extension horizon: recoveries are counted to this month since default." },
+  { group: "Horizon", name: "target_ts", label: "Target TermStep", kind: "int",
+    hint: "The LGD table runs from TermStep 1 to this. It cannot be beyond MaxBucket." },
 ];
 
-const LABELS = { vintage_years: "Vintages, last N years", vintage_start: "Vintages from" };
+const LABELS = { vintage_years: "Vintages, last N years" };
 
-// "Vintages: last 10 years" / "Vintages: from 2016-08" / "Vintages: all"
+// "Vintages: last 10 years" / "Vintages: all"
 export function vintageText(params) {
   if (params.vintage_years !== null && params.vintage_years !== undefined) return `last ${params.vintage_years} years`;
-  if (params.vintage_start) return `from ${params.vintage_start}`;
   return "all";
 }
 
@@ -79,9 +49,7 @@ export function describe(name, value) {
   const label = f ? f.label : LABELS[name] || name;
   let text = value === null || value === "" ? "empty" : String(value);
   if (typeof value === "number" && Math.abs(value) >= 1000) text = value.toLocaleString("en-US");
-  if (name === "method") text = METHODS[value] || text;
-  if (name === "fit_solver") text = SOLVERS[value] || text;
-  if (name === "min_exposure_mode") text = value === "pct" ? "% of opening" : "Rand";
+  if (name === "shape") text = SHAPES[value] || text;
   return `${label}: ${text}`;
 }
 
@@ -105,33 +73,23 @@ function setDisabled(el, flag) {
 function vintageControl(value) {
   const mode = h("select", null,
     h("option", { value: "all" }, "All vintages"),
-    h("option", { value: "years" }, "Last N years to the report date"),
-    h("option", { value: "date" }, "From a month"));
+    h("option", { value: "years" }, "Last N years before the report date"));
   const years = h("input", { type: "number", step: "1", min: "1", max: "50", placeholder: "years", "aria-label": "Number of years" });
-  const start = h("input", { type: "month", "aria-label": "First vintage month" });
-  const show = () => {
-    years.hidden = mode.value !== "years";
-    start.hidden = mode.value !== "date";
-  };
+  const show = () => { years.hidden = mode.value !== "years"; };
   mode.addEventListener("change", show);
-  const wrap = h("div", { class: "vintage" }, mode, years, start);
+  const wrap = h("div", { class: "vintage" }, mode, years);
   wrap.set = (p) => {
-    if (p.vintage_years !== null && p.vintage_years !== undefined) { mode.value = "years"; years.value = String(p.vintage_years); start.value = ""; }
-    else if (p.vintage_start) { mode.value = "date"; start.value = p.vintage_start; years.value = ""; }
-    else { mode.value = "all"; years.value = ""; start.value = ""; }
+    if (p.vintage_years !== null && p.vintage_years !== undefined) { mode.value = "years"; years.value = String(p.vintage_years); }
+    else { mode.value = "all"; years.value = ""; }
     show();
   };
   wrap.read = () => {
     if (mode.value === "years") {
       const n = Number(years.value);
       if (!Number.isInteger(n) || n < 1 || n > 50) throw new Error("Vintages: the number of years must be a whole number from 1 to 50");
-      return { vintage_years: n, vintage_start: null };
+      return { vintage_years: n };
     }
-    if (mode.value === "date") {
-      if (!/^\d{4}-\d{2}$/.test(start.value)) throw new Error("Vintages: choose the first month to include");
-      return { vintage_years: null, vintage_start: start.value };
-    }
-    return { vintage_years: null, vintage_start: null };
+    return { vintage_years: null };
   };
   wrap.set(value || {});
   return wrap;
@@ -179,7 +137,6 @@ function read(f, el) {
     if (!Number.isFinite(n)) throw new Error(`${f.label} must be a number`);
     return n;
   }
-  if (f.name === "method") return Number(raw);
   return raw;
 }
 
