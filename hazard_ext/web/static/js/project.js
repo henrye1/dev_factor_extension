@@ -36,7 +36,7 @@ export async function projectView(pid, ctx) {
   // points, against a bar for the size of the move — and the detail that used to crowd every
   // cell moves to one panel beside the grid, driven by hover and by the keyboard.
   const SHAPE_COLOR = { exp: COLORS.exp, logn: COLORS.logn, ll: COLORS.ll };
-  const detail = h("div", { class: "box" });
+  const detail = h("section", { class: "card" });
   let lead = view.lead === "lgd" ? "lgd" : "bp";
 
   const biggestChange = () => Math.max(0.0001, ...matrix.cells
@@ -46,15 +46,14 @@ export async function projectView(pid, ctx) {
   const showDetail = (s, d, c) => {
     const sm = (c && c.summary) || {};
     clear(detail);
+    const head = h("div", { class: "card-h" }, h("h3", null, d.name), h("span", { class: "note" }, s.name));
     if (!c || c.status !== "ok") {
-      detail.append(h("div", { class: "hd" }, h("b", null, d.name), h("div", { class: "mut small" }, s.name)),
-        h("div", { class: "bd" }, h("div", { class: "mut" },
-          c && c.status === "error" ? c.error : "This scenario has not been run for this zip.")));
+      detail.append(head, h("div", { class: "card-b" }, h("div", { class: "mut" },
+        c && c.status === "error" ? c.error : "This scenario has not been run for this zip.")));
       return;
     }
-    detail.append(
-      h("div", { class: "hd" }, h("b", null, d.name), h("div", { class: "mut small" }, s.name)),
-      h("div", { class: "bd" },
+    detail.append(head,
+      h("div", { class: "card-b" },
         // the number and its change read as a pair: one against each edge of the panel
         h("div", { class: "pair" },
           h("div", null, h("div", { class: "cap" }, "Selected LGD"),
@@ -180,7 +179,7 @@ export async function projectView(pid, ctx) {
       tbody.append(tr);
     }
     const table = h("table", { class: "mx" }, thead, tbody);
-    table.style.minWidth = (110 + colItems.length * 105) + "px";
+    table.style.minWidth = (110 + colItems.length * 90) + "px";
     table.style.maxWidth = (110 + colItems.length * 155) + "px";
     table.addEventListener("keydown", gridKeys);
     matrixHost.append(h("div", { class: "mxwrap" },
@@ -248,9 +247,9 @@ export async function projectView(pid, ctx) {
     h("div", { class: "grow" },
       h("b", null, "Drop debug zips here"), " ", h("span", { class: "mut" }, "or"), " ",
       h("span", { class: "link" }, "choose files"),
-      h("div", { class: "lbl" },
-        "Several at once. Each is checked for run-off structure on upload. A zip already in the " +
-        "project is replaced in place, keeping its name and its per-zip values.")),
+      h("div", { class: "lbl", title: "A zip already in the project is replaced in place, "
+                 + "keeping its name and its per-zip values." },
+        "Several at once. Each is checked for run-off structure on upload.")),
     input);
   const send = async (files) => {
     const list = [...files].filter((f) => f.name.toLowerCase().endsWith(".zip"));
@@ -330,7 +329,7 @@ export async function projectView(pid, ctx) {
     rowNote: (d) => (d.profile && d.profile.structure_ok === false
       ? h("span", null, icon("error", { size: 16 }), " ", `${d.name}: ${d.profile.structure_problem}`)
       : null),
-    elide: { head: 6, tail: 1, label: (a, b, n) => `\u2026 ${n} more zips` },
+    elide: { head: 6, tail: 0, label: (a, b, n) => `\u2026 ${n} more zips` },
   }) : h("p", { class: "empty" }, "No zips yet.");
 
   // --------------------------------------------------------------- scenarios
@@ -429,7 +428,7 @@ export async function projectView(pid, ctx) {
             ].filter((x) => x !== undefined)), { align: "right", width: 210 }) }));
       } }] : []),
   ], scenarios, { plain: true,
-    elide: { head: 6, tail: 1, label: (a, b, n) => `\u2026 ${n} more scenarios` },
+    elide: { head: 6, tail: 0, label: (a, b, n) => `\u2026 ${n} more scenarios` },
   }) : h("p", { class: "empty" }, "No scenarios yet. A scenario is a named set of parameters that runs against every zip.");
 
   const outstanding = matrix.cells.filter((c) => c.status !== "ok" || c.stale || c.legacy).length;

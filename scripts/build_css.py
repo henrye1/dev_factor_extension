@@ -164,19 +164,23 @@ label { display: block; font-size: 12px; color: #4a4a55; font-weight: 600; margi
 .pill.chipbtn:hover { border-color: #0b188f; }
 .mxbody { padding: 12px 15px; }
 .cell.on { border-color: #0b188f; box-shadow: 0 0 0 2px #0b188f; }
-.cell .l1 .v { min-width: 0; }
+.cell .l1 { overflow: hidden; }
+.cell .l1 .v { flex: none; }
+.cell .l1 .tag { min-width: 0; overflow: hidden; }
 .cell.att .l1 { text-decoration: none; }
 .cell.att .l1 .v { text-decoration: underline dotted #b07d00 1.5px; text-underline-offset: 3px; }
 .cell .l2 { justify-content: space-between; }
 .cell .l2 .tag { margin-left: 0; }
 .mx th .mut { font-weight: 500; }
-.mxside .box .bd .pair { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-.mxside .box .bd .pair .r { text-align: right; }
+/* in the grid the swatch is a marker beside a number, not a key in a legend */
+.mx .sw { width: 8px; height: 8px; }
+.mxside .pair { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.mxside .pair .r { text-align: right; }
 .mxside .cap { font-size: 12px; color: #4a4a55; font-weight: 600; }
 .mxside .lgd { font-size: 24px; }
 .mxside .chg { font-size: 20px; font-weight: 700; }
 .mxside .stat { display: flex; gap: 6px; align-items: center; }
-.mxside .box .bd .btn { justify-content: center; }
+.mxside .card-b .btn { justify-content: center; }
 
 /* a panel hung off a button: matrix filters, a row's less-used actions */
 .menu { position: absolute; z-index: 60; background: #fff; border: 1px solid #b6badd;
@@ -196,10 +200,14 @@ label { display: block; font-size: 12px; color: #4a4a55; font-weight: 600; margi
 /* zips and scenarios, read side by side until the window is too narrow for both */
 .hubgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(560px, 1fr)); gap: 20px; }
 .card-h .cnt { font-weight: 500; color: #707070; }
+.card-h .note { font-size: 12px; color: #707070; font-weight: 500; }
 .card-h .acts .acts { display: contents; }
 .card-h select { width: auto; min-width: 150px; height: 30px; padding: 0 8px; }
 .card-h input[type=number] { width: 90px; height: 30px; }
 .rowacts { display: flex; gap: 4px; justify-content: flex-end; }
+/* the name of a row is the row: it reads as the heading it is, and is a link besides */
+.t .fz a, td.fz a { color: inherit; text-decoration: none; }
+.t .fz a:hover, td.fz a:hover { text-decoration: underline; }
 tr.rownote td { background: #fff8f8; color: #d20101; font-size: 12px; text-align: left; }
 tr.rownote td svg { vertical-align: -3px; }
 .res .warn { color: #856404; background: none; border: 0; }
@@ -214,7 +222,7 @@ tr.rownote td svg { vertical-align: -3px; }
 .chart .cbody { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 20px;
                 align-items: start; }
 .chart .cbody .legend { flex-direction: column; align-items: flex-start; gap: 8px; font-size: 13px; }
-.chart .cbody .legend button { text-align: left; }
+.chart .cbody .legend button { text-align: left; padding: 4px 0; }
 .chart .cbody .legend .lbl { font-weight: 500; color: #707070; margin: 0; display: block; }
 @media (max-width: 900px) { .chart .cbody { grid-template-columns: minmax(0, 1fr); } }
 
@@ -303,9 +311,11 @@ p { margin: 0 0 .7rem; max-width: 78ch; }
 .tag.ovr { color: #0b188f; background: #fff; border-color: #b6badd; }
 .tag.err { color: #721c24; background: #f8d7da; border-color: #f5c6cb; }
 .mxside { flex: 0 1 320px; min-width: 280px; display: flex; flex-direction: column; gap: 12px; }
-.mxside .box { border: 1px solid #0b188f26; border-radius: 5px; }
-.mxside .box .hd { padding: 10px 14px; border-bottom: 1px solid #dbe3f1; }
-.mxside .box .bd { padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+/* the cell the grid is pointing at: a card, outlined so it reads as the answer to the grid */
+.mxside > .card { border-color: #0b188f; }
+.mxside .card-h { flex-wrap: wrap; }
+.mxside .card-h .note { flex-basis: 100%; }
+.mxside .card-b { display: flex; flex-direction: column; gap: 10px; }
 .mxside .lgd { font-size: 26px; font-weight: 700; color: #0b188f; line-height: 1; }
 .mxside .hint { font-size: 12px; color: #707070; }
 .mxlegend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; color: #4a4a55;
