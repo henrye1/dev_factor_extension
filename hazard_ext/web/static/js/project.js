@@ -1,8 +1,10 @@
 // Project home: the scenario-by-zip matrix, the zips and the scenarios.
 
 import { api } from "./api.js";
-import { h, clear, toast, reportError, openDialog, confirmDialog, field, fmt, dataTable, structureCell } from "./ui.js";
+import { h, clear, toast, reportError, openDialog, confirmDialog, field, fmt, dataTable,
+         structureCell, card, btn, icon, pill, segmented, notice } from "./ui.js";
 import { SHAPES, vintageText } from "./params.js";
+import { COLORS } from "./chart.js";
 import { applyFilters, compareBlock, filterBar, loadView, saveView } from "./compare.js";
 import { assistantEnabled, assistantPanel } from "./assistant.js";
 
@@ -29,27 +31,110 @@ export async function projectView(pid, ctx) {
   const compareHost = h("div");
   const filterHost = h("div");
 
-  const cellNode = (s, d) => {
+  // The matrix is the working size of this app: seven zips by five to ten scenarios, around
+  // seventy cells. Each cell carries only what a scan needs — how far the LGD moved, in basis
+  // points, against a bar for the size of the move — and the detail that used to crowd every
+  // cell moves to one panel beside the grid, driven by hover and by the keyboard.
+  const SHAPE_COLOR = { exp: COLORS.exp, logn: COLORS.logn, ll: COLORS.ll };
+  const detail = h("div", { class: "box" });
+  let lead = view.lead === "lgd" ? "lgd" : "bp";
+
+  const biggestChange = () => Math.max(0.0001, ...matrix.cells
+    .filter((c) => c.status === "ok" && c.summary)
+    .map((c) => Math.abs(c.summary.change || 0)));
+
+  const showDetail = (s, d, c) => {
+    const sm = (c && c.summary) || {};
+    clear(detail);
+    if (!c || c.status !== "ok") {
+      detail.append(h("div", { class: "hd" }, h("b", null, d.name), h("div", { class: "mut small" }, s.name)),
+        h("div", { class: "bd" }, h("div", { class: "mut" },
+          c && c.status === "error" ? c.error : "This scenario has not been run for this zip.")));
+      return;
+    }
+    detail.append(
+      h("div", { class: "hd" }, h("b", null, d.name), h("div", { class: "mut small" }, s.name)),
+      h("div", { class: "bd" },
+        h("div", { class: "ctx" },
+          h("span", null, "Selected LGD"), h("span", { class: "mxlegend" }, "Change")),
+        h("div", { class: "ctx" },
+          h("span", { class: "lgd" }, fmt.lgd7(sm.lgd_selected)),
+          h("span", { class: "lgd" }, fmt.bp(sm.change))),
+        h("div", { class: "mut small" },
+          "Original ", fmt.lgd7(sm.lgd_orig), " \u00b7 shape ", swatchFor(sm.shape), " ", sm.shape_label),
+        sm.vintages ? h("div", { class: "mut small" }, "Vintages ", sm.vintages) : null,
+        h("div", null, sm.status === "READY"
+          ? h("span", { class: "pill p-ready" }, "READY")
+          : h("span", { class: "pill p-att" }, "ATTENTION"),
+          h("span", { class: "mut small" }, sm.status === "READY"
+            ? " All three checks pass" : " One or more checks need a look")),
+        btn("Open result", { kind: "primary", ico: "open_in_full",
+                             href: `#/p/${pid}/zip/${d.id}/${s.id}` })));
+  };
+
+  function swatchFor(shape) {
+    const e = h("span", { class: "sw" });
+    e.style.background = SHAPE_COLOR[shape] || COLORS.file;
+    return e;
+  }
+
+  const cellNode = (s, d, scale) => {
     const c = cells.get(`${s.id}:${d.id}`);
     const sm = c.summary || {};
-    const td = h("td", { class: "cell" + (c.status === "ok" ? "" : " none") });
-    if (c.status === "ok") {
-      td.append(
-        h("div", { class: "lgd" }, fmt.lgd(sm.lgd_selected)),
-        h("div", { class: "delta" }, `from ${fmt.lgd(sm.lgd_orig)}, change ${fmt.signed(sm.change)}`),
-        h("div", { class: "delta" }, sm.shape_label, c.has_override ? ", overridden" : ""));
-      if (sm.status === "ATTENTION") td.append(h("span", { class: "chip attention", title: "A check on this run needs attention" }, "ATTENTION"));
-      if (sm.vintage_filter) td.append(h("span", { class: "vint", title: "This run used a vintage filter" }, "vintages " + sm.vintages));
-      if (c.legacy) td.append(h("div", null, h("span", { class: "chip stale", title: "Computed with an earlier version of the model" }, "Run again")));
-      td.addEventListener("click", () => { location.hash = `#/p/${pid}/zip/${d.id}/${s.id}`; });
-      td.tabIndex = 0;
-      td.addEventListener("keydown", (ev) => { if (ev.key === "Enter") location.hash = `#/p/${pid}/zip/${d.id}/${s.id}`; });
+    const td = h("td");
+    if (c.status !== "ok") {
+      const why = c.status === "error" ? "error" : "not run";
+      const box = h("div", { class: "cell none" },
+        h("div", { class: "l1" }, "\u2014",
+          c.status === "error" ? h("span", { class: "tag err" }, "ERROR") : null),
+        h("div", { class: "l2" }, c.status === "error" ? "no result" : "not run"));
+      box.title = c.status === "error" ? c.error : "";
+      void why;
+      td.append(box);
+      return td;
     }
-    const chip = statusChip(c);
-    if (chip) td.append(h("div", null, chip));
-    if (c.status === "error") td.append(h("div", { class: "delta" }, c.error.length > 90 ? c.error.slice(0, 90) + "…" : c.error));
+    const attention = sm.status === "ATTENTION";
+    const box = h("button", {
+      class: "cell" + (attention ? " att" : "") + (c.stale ? " stale" : ""),
+      type: "button",
+      onclick: () => { location.hash = `#/p/${pid}/zip/${d.id}/${s.id}`; },
+      onmouseenter: () => showDetail(s, d, c),
+      onfocus: () => showDetail(s, d, c),
+    });
+    const tag = c.legacy ? ["stale", "LEGACY", "Computed with an earlier version of the model"]
+      : c.stale ? ["stale", "STALE", "Inputs changed after this run; re-run to export"]
+      : attention ? ["att", "ATTN", "A check on this run needs a look"]
+      : c.has_override ? ["ovr", "OVR", "This zip has its own value for a setting"] : null;
+    const first = lead === "bp" ? fmt.bp(sm.change) : fmt.lgd(sm.lgd_selected);
+    const second = lead === "bp" ? fmt.lgd(sm.lgd_selected) : fmt.bp(sm.change);
+    box.append(
+      h("div", { class: "l1" }, swatchFor(sm.shape), first,
+        tag ? h("span", { class: "tag " + tag[0], title: tag[2] }, tag[1]) : null),
+      h("div", { class: "l2" }, second));
+    const bar = h("div", { class: "bar" }, h("i"));
+    bar.firstChild.style.width = Math.min(100, (Math.abs(sm.change || 0) / scale) * 100) + "%";
+    box.append(bar);
+    box.title = `${d.name} under ${s.name}: ${fmt.lgd7(sm.lgd_selected)}, ${fmt.bp(sm.change)} vs original`;
+    td.append(box);
     return td;
   };
+
+  // arrow keys walk the grid, Enter opens: seventy cells is too many to reach by tabbing
+  const gridKeys = (ev) => {
+    const keys = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] };
+    const step = keys[ev.key];
+    if (!step) return;
+    const cellsList = [...matrixHost.querySelectorAll("tbody tr")].map((tr) => [...tr.querySelectorAll(".cell")]);
+    for (let r = 0; r < cellsList.length; r++) {
+      const col = cellsList[r].indexOf(document.activeElement);
+      if (col < 0) continue;
+      const tr = cellsList[r + step[0]];
+      const next = tr ? tr[col + step[1]] : undefined;
+      if (next) { ev.preventDefault(); next.focus(); }
+      return;
+    }
+  };
+
   const drawMatrix = () => {
     clear(matrixHost);
     const { datasets, scenarios: scns } = applyFilters(view, matrix.datasets, matrix.scenarios);
@@ -62,21 +147,34 @@ export async function projectView(pid, ctx) {
       matrixHost.append(h("p", { class: "empty" }, "Everything is filtered out. Tick a cohort and a scenario above."));
       return;
     }
+    const scale = biggestChange();
     const pivot = view.pivot === true;        // true: scenarios down the side, cohorts across
     const rowItems = pivot ? scns : datasets, colItems = pivot ? datasets : scns;
     const rowLink = (it) => pivot ? h("a", { href: `#/p/${pid}/scenario/${it.id}` }, it.name)
-      : h("div", null, h("a", { href: `#/p/${pid}/zip/${it.id}` }, it.name), h("div", { class: "small muted" }, it.category ? `Category ${it.category}` : "No category"));
+      : h("div", null, h("a", { href: `#/p/${pid}/zip/${it.id}` }, it.name),
+          h("div", { class: "mut small" }, it.category ? `Category ${it.category}` : "No category"));
     const colLink = (it) => pivot ? h("a", { href: `#/p/${pid}/zip/${it.id}` }, it.name + (it.category ? ` (${it.category})` : ""))
       : h("a", { href: `#/p/${pid}/scenario/${it.id}` }, it.name);
-    const thead = h("thead", null, h("tr", null, h("th", null, pivot ? "Scenario" : "Zip"),
-      colItems.map((it) => h("th", { class: "scn" }, colLink(it)))));
+    const thead = h("thead", null, h("tr", null, h("th", { class: "rh" }, pivot ? "Scenario" : "Zip"),
+      colItems.map((it) => h("th", null, colLink(it)))));
     const tbody = h("tbody");
     for (const r of rowItems) {
-      const tr = h("tr", null, h("td", null, rowLink(r)));
-      for (const c of colItems) tr.append(pivot ? cellNode(r, c) : cellNode(c, r));
+      const tr = h("tr", null, h("th", { class: "rh" }, rowLink(r)));
+      for (const c of colItems) tr.append(pivot ? cellNode(r, c, scale) : cellNode(c, r, scale));
       tbody.append(tr);
     }
-    matrixHost.append(h("div", { class: "tablewrap plain" }, h("table", { class: "matrix" }, thead, tbody)));
+    const table = h("table", { class: "mx" }, thead, tbody);
+    table.addEventListener("keydown", gridKeys);
+    matrixHost.append(h("div", { class: "mxwrap" },
+      h("div", { class: "mxscroll" }, table),
+      h("div", { class: "mxside" }, detail,
+        h("div", { class: "hint" },
+          "Arrow keys move between cells; Enter opens. Hover or focus a cell to see it here."))));
+    // the panel starts on the first cell that has a result, so it is never empty
+    const firstOk = pivot
+      ? rowItems.flatMap((r) => colItems.map((c) => [r, c])).find(([r, c]) => (cells.get(`${r.id}:${c.id}`) || {}).status === "ok")
+      : rowItems.flatMap((r) => colItems.map((c) => [c, r])).find(([s, d]) => (cells.get(`${s.id}:${d.id}`) || {}).status === "ok");
+    if (firstOk) showDetail(firstOk[0], firstOk[1], cells.get(`${firstOk[0].id}:${firstOk[1].id}`));
   };
   const drawCompare = () => {
     clear(compareHost);
@@ -88,15 +186,25 @@ export async function projectView(pid, ctx) {
     block.draw();
   };
   const onFilter = (v) => { view = { ...view, ...v }; saveView(pid, view); drawMatrix(); drawCompare(); };
-  const pivotBtn = h("button", { type: "button", onclick: () => { view = { ...view, pivot: !view.pivot }; saveView(pid, view); drawMatrix(); } }, "Pivot rows and columns");
+  const pivotSeg = segmented([[false, "Zips down"], [true, "Scenarios down"]], view.pivot === true,
+    (v) => { view = { ...view, pivot: v }; saveView(pid, view); drawMatrix(); }, "Matrix orientation");
+  const leadSeg = segmented([["bp", "Change bp"], ["lgd", "LGD first"]], lead,
+    (v) => { lead = v; view = { ...view, lead: v }; saveView(pid, view); drawMatrix(); }, "What each cell leads with");
+  const mxLegend = h("div", { class: "mxlegend" },
+    h("span", null, swatchFor("exp"), " exp"), h("span", null, swatchFor("logn"), " logn"),
+    h("span", null, swatchFor("ll"), " ll"),
+    h("span", null, h("span", { class: "tag att" }, "ATTN"), " weaker number"),
+    h("span", null, h("span", { class: "tag stale" }, "STALE"), " re-run to export"),
+    h("span", null, h("span", { class: "tag ovr" }, "OVR"), " zip override"),
+    h("span", null, "\u2014 not run"));
   if (matrix.datasets.length && matrix.scenarios.length) {
     filterHost.append(filterBar(pid, matrix.datasets, matrix.scenarios, view, onFilter));
   }
   drawMatrix();
   const matrixNode = h("div", null, filterHost, matrixHost);
-  const runAll = async (btn) => {
-    btn.disabled = true;
-    btn.textContent = "Running…";
+  const runAll = async (b) => {
+    b.disabled = true;
+    b.lastChild.textContent = "Running…";
     try {
       const r = await api.post(`/projects/${pid}/run-all`);
       toast(`${r.ok} run${r.ok === 1 ? "" : "s"} completed` + (r.errors ? `, ${r.errors} with errors` : ""), r.errors > 0);
@@ -240,7 +348,10 @@ export async function projectView(pid, ctx) {
       } }] : []),
   ], scenarios, { plain: true }) : h("p", { class: "empty" }, "No scenarios yet. A scenario is a named set of parameters that runs against every zip.");
 
-  const runAllBtn = h("button", { type: "button", class: "primary" }, "Run all scenarios");
+  const outstanding = matrix.cells.filter((c) => c.status !== "ok" || c.stale || c.legacy).length;
+  const total = matrix.datasets.length * matrix.scenarios.length;
+  const runAllBtn = btn(outstanding ? `Run ${outstanding} stale or not run` : "Run all scenarios",
+                        { kind: "primary", ico: "play_arrow" });
   runAllBtn.addEventListener("click", () => runAll(runAllBtn));
 
   const assistant = (await assistantEnabled())
@@ -259,15 +370,13 @@ export async function projectView(pid, ctx) {
           matrix.cells.length ? h("a", { class: "btn", href: `/api/projects/${pid}/export/summary`,
             onclick: (ev) => { ev.preventDefault(); api.download(ev.currentTarget.href, "Building the summary workbook: every zip and scenario. This takes up to a minute…").catch(reportError); } }, "Download summary (Excel)") : null,
           h("a", { class: "btn", href: `#/p/${pid}/settings` }, "Members and curves"))),
-      h("section", { class: "block" },
-        h("header", null, h("h2", null, "Exposure-weighted selected LGD"),
-          h("div", { class: "actions" },
-            h("span", { class: "muted small" }, "Select a figure to open that zip under that scenario."),
-            matrix.datasets.length && matrix.scenarios.length ? pivotBtn : null)),
-        matrixNode),
-      series.length ? h("section", { class: "block" },
-        h("header", null, h("h2", null, "Compare final LGD by TermStep")),
-        compareHost) : null,
+      card({
+        title: "Exposure-weighted selected LGD",
+        note: "Cell: change vs original in basis points \u00b7 LGD below \u00b7 bar = size of the change",
+        actions: matrix.datasets.length && matrix.scenarios.length ? [pivotSeg, leadSeg] : [],
+        body: h("div", null, mxLegend, filterHost, matrixHost),
+      }),
+      series.length ? card({ title: "Compare final LGD by TermStep", body: compareHost }) : null,
       h("section", { class: "block" },
         h("header", null, h("h2", null, "Zips")),
         zipTable, canEdit ? h("div", { style: null }, h("div", { class: "small" }, " "), drop, uploads) : null),

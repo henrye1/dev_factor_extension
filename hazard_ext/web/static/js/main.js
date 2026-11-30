@@ -1,7 +1,8 @@
 // Router and page frame.
 
 import { api, setSignedOutHandler } from "./api.js";
-import { h, clear, toast, reportError, openDialog, field, fmt, dataTable, beginBusy } from "./ui.js";
+import { h, clear, toast, reportError, openDialog, field, fmt, dataTable, beginBusy,
+         btn, card, icon, notice } from "./ui.js";
 import { projectView } from "./project.js";
 import { zipView } from "./zip.js";
 import { scenarioView } from "./scenario.js";
@@ -23,12 +24,13 @@ function renderFrame(trail = []) {
   });
   clear(userBox);
   if (!state.user) return;
-  userBox.append(h("a", { href: "#/help" }, "Help"));
-  if (state.user.is_admin) userBox.append(h("a", { href: "#/admin" }, "Users"));
+  userBox.append(h("a", { href: "#/help" }, icon("help"), "Help"));
+  if (state.user.is_admin) userBox.append(h("a", { href: "#/admin" }, icon("group"), "Users"));
   userBox.append(
-    h("span", null, state.user.name || state.user.email),
-    h("button", { class: "link", type: "button", onclick: changePassword }, "Change password"),
-    h("button", { class: "link", type: "button", onclick: signOut }, "Sign out"));
+    h("button", { type: "button", onclick: changePassword, title: "Change password" },
+      icon("person"), state.user.name || state.user.email),
+    h("button", { type: "button", onclick: signOut, title: "Sign out", "aria-label": "Sign out" },
+      icon("logout")));
 }
 
 async function signOut() {
@@ -55,28 +57,37 @@ function changePassword() {
 function showSignIn() {
   const email = h("input", { type: "email", autocomplete: "username", required: true });
   const pass = h("input", { type: "password", autocomplete: "current-password", required: true });
-  const msg = h("p", { class: "notice error", hidden: true });
-  const btn = h("button", { class: "primary", type: "submit" }, "Sign in");
-  const form = h("form", { class: "block" }, msg, field("Email", email), field("Password", pass), btn);
+  const msgText = h("span");
+  const msg = h("div", { hidden: true }, notice("error", msgText));
+  const submit = btn("Sign in", { kind: "primary", type: "submit" });
+  const form = h("form", null,
+    h("div", { class: "field" }, h("label", { for: "si-email" }, "Email"), Object.assign(email, { id: "si-email" })),
+    h("div", { class: "field" }, h("label", { for: "si-pass" }, "Password"), Object.assign(pass, { id: "si-pass" })),
+    submit);
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
-    btn.disabled = true;
+    submit.disabled = true;
     msg.hidden = true;
     try {
       state.user = await api.post("/auth/login", { email: email.value, password: pass.value });
       if (!location.hash || location.hash === "#/signin") location.hash = "#/projects";
       route();
     } catch (err) {
-      msg.textContent = err.message;
+      msgText.textContent = err.message;
       msg.hidden = false;
     } finally {
-      btn.disabled = false;
+      submit.disabled = false;
     }
   });
+  main.classList.add("bare");
   clear(main).append(h("div", { class: "signin" },
-    h("h1", null, "LGD Tail Extension"),
-    h("p", { class: "muted" }, "Extend truncated recovery triangles and compare the LGD under each tail shape, zip by zip."),
-    h("section", { class: "block" }, form)));
+    h("div", { class: "pitch" },
+      h("h2", null, "LGD tail extension, challenger model"),
+      h("p", null, "Fits a decay curve to the recoveries a book has actually collected and extends it to " +
+                   "month 420, so the LGD counts the cash that has not arrived yet."),
+      h("p", null, "Reproduces LGD_Tail_Extension_Slim_Prototype_VBA_V1.xlsm to eight decimal places."),
+      h("div", { class: "foot" }, "Internal analyst tool \u00b7 access by invitation")),
+    h("div", { class: "form" }, h("div", null, h("h1", null, "Sign in"), msg, form))));
   email.focus();
 }
 
@@ -110,11 +121,12 @@ async function projectsView() {
     : h("p", { class: "empty" }, "You are not a member of any project yet. Create one, or ask a project owner to add you.");
   return {
     trail: [{ label: "Projects" }],
-    node: h("div", null,
+    node: h("div", { class: "page" },
       h("div", { class: "pagehead" },
-        h("div", null, h("h1", null, "Projects"), h("div", { class: "sub" }, "Each project holds its own zips, scenarios, applied curves and members.")),
-        h("div", { class: "actions" }, h("button", { class: "primary", type: "button", onclick: create }, "New project"))),
-      h("section", { class: "block" }, body)),
+        h("div", null, h("div", { class: "over" }, "Projects"), h("h1", null, "Projects"),
+          h("div", { class: "sub" }, "Each project holds its own zips, scenarios, applied curves and members.")),
+        h("div", { class: "actions" }, btn("New project", { kind: "primary", ico: "add", onclick: create }))),
+      card({ body, flush: !projects.length ? false : true })),
   };
 }
 
@@ -199,6 +211,7 @@ async function route() {
     const m = hash.match(re);
     if (!m) continue;
     main.classList.add("busy");
+    main.classList.remove("bare");            // only the sign-in board fills the frame
     const endBusy = beginBusy({ block: true, label: "Loading…" });
     try {
       const page = await view(m);
@@ -209,10 +222,12 @@ async function route() {
     } catch (err) {
       if (err.status === 401) return;
       renderFrame([{ label: "Projects", href: "#/projects" }]);
-      clear(main).append(h("section", { class: "block" },
-        h("h2", null, err.status === 404 ? "Not found" : "This page could not be loaded"),
-        h("p", null, err.status === 404 ? "It does not exist, or you are not a member of the project." : err.message),
-        h("a", { href: "#/projects" }, "Back to projects")));
+      clear(main).append(card({
+        title: err.status === 404 ? "Not found" : "This page could not be loaded",
+        body: h("div", null,
+          h("p", null, err.status === 404
+            ? "It does not exist, or you are not a member of the project." : err.message),
+          h("a", { href: "#/projects" }, "Back to projects")) }));
     } finally {
       main.classList.remove("busy");
       endBusy();

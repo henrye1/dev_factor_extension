@@ -1,15 +1,17 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-ZA">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>LGD Tail Extension</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%2314213d'/%3E%3Cpath d='M5 8c6 12 12 16 22 17' fill='none' stroke='%231baf7a' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='5' fill='%230b188f'/%3E%3Cpath d='M5 8c6 12 12 16 22 17' fill='none' stroke='%233faa24' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="preload" href="fonts/source-sans-3-latin-500.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/source-sans-3-latin-700.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
   <div class="topbar">
-    <a class="brand" href="#/projects">LGD Tail Extension</a>
+    <a class="brand" href="#/projects">Risk Suite <b>LGD Tail</b></a>
     <nav class="crumbs" id="crumbs" aria-label="Breadcrumb"></nav>
     <div class="user" id="user"></div>
   </div>
@@ -17,7 +19,7 @@
   <div id="toast" aria-live="polite"></div>
   <div id="busy" aria-live="polite" aria-busy="true">
     <div class="bar"></div>
-    <div class="panel"><span class="spin" aria-hidden="true"></span><span class="label">Working…</span></div>
+    <div class="panel"><div><div class="t">Working…</div><div class="d">Editing is paused until this finishes. Reading is not.</div></div></div>
   </div>
   <script type="module" src="js/main.js"></script>
 </body>

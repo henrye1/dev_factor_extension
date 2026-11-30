@@ -1,5 +1,9 @@
-// Small DOM helpers. Everything is built with textContent / attributes, never innerHTML,
-// so names coming from uploads and the API cannot inject markup.
+// Small DOM helpers and the shared components. Everything is built with textContent /
+// attributes, never innerHTML, so names coming from uploads and the API cannot inject markup.
+// The app runs under default-src 'self', so there are no inline styles or scripts: anything
+// positional is set through the CSSOM, which the policy allows.
+
+import { icon } from "./icons.js";
 
 export function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
@@ -35,6 +39,8 @@ export const blank = "–";
 export const fmt = {
   lgd: (v) => (v === null || v === undefined ? blank : (Math.abs(v) < 5e-5 ? 0 : v).toFixed(4)),
   lgd3: (v) => (v === null || v === undefined ? blank : v.toFixed(3)),
+  lgd7: (v) => (v === null || v === undefined ? blank : v.toFixed(7)),
+  signed10: (v) => (v === null || v === undefined ? blank : (v < 0 ? "−" : "+") + Math.abs(v).toFixed(10)),
   signed: (v) => (v === null || v === undefined ? blank : Math.abs(v) < 5e-5 ? "0.0000" : (v > 0 ? "+" : "−") + Math.abs(v).toFixed(4)),
   int: (v) => (v === null || v === undefined ? blank : nf0.format(v)),
   money: (v) => (v === null || v === undefined ? blank : nf0.format(v)),
@@ -47,6 +53,15 @@ export const fmt = {
   pct: (v, d = 2) => (v === null || v === undefined ? blank : (v * 100).toFixed(d) + "%"),
   num: (v, d = 4) => (v === null || v === undefined ? blank : v.toFixed(d)),
   sci: (v) => (v === null || v === undefined ? blank : Math.abs(v) < 5e-10 ? "0.0000" : v.toExponential(1)),
+  sci6: (v) => (v === null || v === undefined ? blank : Math.abs(v) < 5e-12 ? "0" : v.toExponential(4)),
+  // Change against the original, in basis points. The decimals that matter are the first two
+  // under 10 bp and the first one above it, because that is where the whole deliverable lives.
+  bp: (v) => {
+    if (v === null || v === undefined) return blank;
+    const b = v * 10000;
+    const d = Math.abs(b) < 10 ? 2 : 1;
+    return (b > 0 ? "+" : b < 0 ? "\u2212" : "") + Math.abs(b).toFixed(d) + " bp";
+  },
   date: (iso) => {
     if (!iso) return blank;
     const d = new Date(iso);
@@ -59,7 +74,7 @@ export const fmt = {
 // One of the workbook's dashboard checks, as a coloured PASS / WARN / FAIL chip.
 export function checkChip(status) {
   const cls = status === "PASS" ? "pass" : status === "WARN" ? "warn" : "fail";
-  return h("span", { class: "check " + cls }, status);
+  return h("span", { class: "chk " + cls }, status);
 }
 
 // The run-off structure test (StructOK) as the upload page shows it.
@@ -71,6 +86,89 @@ export function structureCell(profile) {
     ? h("span", { class: "muted", title: "Every vintage starts at bucket 0, runs month by month and never comes back from zero" }, "Usable")
     : h("span", { class: "tie-bad", title: profile.structure_problem }, profile.structure_problem);
 }
+
+// ------------------------------------------------------------- the LGD split
+// Four LGDs that agree to three decimal places, and the fourth decimal is the answer. Showing
+// the whole number at one weight hides the only part that differs, so the digits shared with
+// the original are set back and the digits that differ carry the emphasis.
+export function lgdSplit(value, against, digits = 7) {
+  const mine = (value ?? 0).toFixed(digits);
+  const theirs = (against ?? value ?? 0).toFixed(digits);
+  let i = 0;
+  while (i < mine.length && mine[i] === theirs[i]) i += 1;
+  return h("span", { class: "big" },
+    h("span", { class: "pre" }, mine.slice(0, i)),
+    h("span", { class: "dif" }, mine.slice(i)));
+}
+
+// -------------------------------------------------------------- components
+export function card({ title, actions = [], note = "", body = null, flush = false, cls = "" }) {
+  const head = title || actions.length || note
+    ? h("div", { class: "card-h" },
+        title ? h("h2", null, title) : null,
+        note ? h("span", { class: "note" }, note) : null,
+        actions.length ? h("div", { class: "acts" }, actions) : null)
+    : null;
+  return h("section", { class: "card " + cls }, head,
+           body === null ? null : h("div", { class: "card-b" + (flush ? " flush" : "") }, body));
+}
+
+/** A button or link styled as one. `kind`: primary | ghost | danger. `ico`: an icon name. */
+export function btn(label, { kind = "", ico = "", href = "", onclick = null, title = "",
+                             disabled = false, type = "button" } = {}) {
+  const attrs = { class: ["btn", kind].filter(Boolean).join(" "), title: title || null };
+  const kids = [ico ? icon(ico) : null, label];
+  if (href) return h("a", { ...attrs, href, onclick: onclick || null }, kids);
+  return h("button", { ...attrs, type, disabled, onclick: onclick || null }, kids);
+}
+
+/** A small icon-only button, for row actions and steppers. */
+export function iconBtn(name, { onclick = null, title = "", disabled = false } = {}) {
+  return h("button", { class: "ib", type: "button", title, "aria-label": title, disabled,
+                       onclick: onclick || null }, icon(name));
+}
+
+export function pill(text, kind = "") {
+  return h("span", { class: "pill " + (kind ? "p-" + kind : "") }, text);
+}
+
+/** The status of a whole result: READY or ATTENTION, never red, always spelled out. */
+export function statusPill(status) {
+  const ok = status === "READY";
+  return h("span", { class: "pill " + (ok ? "p-ready" : "p-att") },
+           icon(ok ? "check_circle" : "error", { size: 14 }), status);
+}
+
+export function notice(kind, ...children) {
+  const ico = kind === "error" ? "error" : kind === "info" ? "info" : "history";
+  return h("div", { class: "notice " + (kind === "warn" ? "" : kind) },
+           icon(ico, { size: 20 }), h("div", { class: "grow" }, children));
+}
+
+/** A label/value grid. Items are [label, value] or [label, value, {own, help}]. */
+export function kvGrid(items) {
+  return h("dl", { class: "kv" }, items.filter(Boolean).map(([k, v, o = {}]) =>
+    h("div", null,
+      h("dt", null, k, o.help || null),
+      h("dd", { class: o.own ? "own" : "" }, v))));
+}
+
+/** A segmented control. options: [[value, label], ...]. Returns the element; read `.value`. */
+export function segmented(options, value, onchange, label = "") {
+  const wrap = h("div", { class: "seg", role: "group", "aria-label": label });
+  const paint = () => [...wrap.children].forEach((b, i) =>
+    b.setAttribute("aria-pressed", String(String(options[i][0]) === String(wrap.value))));
+  wrap.value = value;
+  for (const [v, l] of options) {
+    wrap.append(h("button", { type: "button", onclick: () => {
+      wrap.value = v; paint(); if (onchange) onchange(v);
+    } }, l));
+  }
+  paint();
+  return wrap;
+}
+
+export { icon };
 
 // -------------------------------------------------------------------- toast
 export function toast(message, bad = false) {
@@ -91,7 +189,7 @@ export function openDialog({ title, body, actions, wide = false }) {
   const foot = h("div", { class: "foot" });
   const close = () => { dlg.close(); dlg.remove(); };
   for (const a of actions) {
-    const btn = h("button", { class: a.kind || "", type: "button" }, a.label);
+    const btn = h("button", { class: "btn " + (a.kind || ""), type: "button" }, a.label);
     btn.addEventListener("click", async () => {
       if (!a.run) return close();
       btn.disabled = true;
@@ -106,7 +204,8 @@ export function openDialog({ title, body, actions, wide = false }) {
     });
     foot.append(btn);
   }
-  dlg.append(h("h2", null, title), body, foot);
+  dlg.append(h("div", { class: "card-h" }, h("h2", null, title)),
+             h("div", { class: "card-b" }, body), foot);
   dlg.addEventListener("cancel", () => dlg.remove());
   document.body.append(dlg);
   dlg.showModal();
@@ -142,19 +241,52 @@ export function tabs(items) {
 
 // -------------------------------------------------------------------- table
 export function dataTable(columns, rows, opts = {}) {
-  // columns: [{label, key, fmt, num, cls}] ; rows: array of objects
-  const thead = h("thead", null, h("tr", null, columns.map((c) => h("th", { class: c.num ? "num" : "" }, c.label))));
+  // columns: [{label, key, fmt, num, cls, fz, g}] ; rows: array of objects
+  //   fz  this column stays put while the rest scrolls sideways
+  //   g   a rule to its left, marking the start of a column group
+  // opts.groups  [{label, span}] laid over the headings, so the three shape triplets read as
+  //              triplets instead of as nine unrelated columns
+  // opts.elide   {head, tail} keeps the first and last rows and replaces the middle with one
+  //              line saying how many were dropped: a 300-row table is unreadable anyway
+  const thead = h("thead");
+  if (opts.groups) {
+    thead.append(h("tr", null, opts.groups.map((g) =>
+      h("th", { class: "grp" + (g.label ? "" : " blank"), colspan: g.span }, g.label || ""))));
+  }
+  thead.append(h("tr", null, columns.map((c) =>
+    h("th", { class: [c.num === false ? "l" : "num", c.fz ? "fz" : "", c.g ? "g" : ""].filter(Boolean).join(" ") },
+      c.label))));
+
+  const shown = [];
+  const el = opts.elide;
+  if (el && rows.length > el.head + el.tail + 2) {
+    shown.push(...rows.slice(0, el.head).map((r) => ({ r })));
+    shown.push({ gap: rows.length - el.head - el.tail, from: el.head + 1, to: rows.length - el.tail });
+    shown.push(...rows.slice(rows.length - el.tail).map((r) => ({ r })));
+  } else {
+    shown.push(...rows.map((r) => ({ r })));
+  }
+
   const tbody = h("tbody");
-  for (const r of rows) {
+  for (const item of shown) {
+    if (item.gap) {
+      const label = opts.elide.label || ((a, b, n) => `Rows ${a}\u2013${b} \u00b7 ${n} rows`);
+      tbody.append(h("tr", { class: "gap" },
+        h("td", { colspan: columns.length }, label(item.from, item.to, item.gap))));
+      continue;
+    }
+    const r = item.r;
     const tr = h("tr", { class: opts.rowClass ? opts.rowClass(r) : "" });
     for (const c of columns) {
       const raw = r[c.key];
       const text = c.fmt ? c.fmt(raw, r) : raw === null || raw === undefined ? blank : raw;
-      tr.append(h("td", { class: [c.num ? "num" : "", c.cls || ""].join(" ").trim() }, text));
+      tr.append(h("td", { class: [c.num === false ? "l" : "num", c.fz ? "fz" : "", c.g ? "g" : "",
+                                  c.cls || ""].filter(Boolean).join(" ") }, text));
     }
     tbody.append(tr);
   }
-  return h("div", { class: "tablewrap" + (opts.plain ? " plain" : "") }, h("table", { class: opts.cls || "" }, thead, tbody));
+  return h("div", { class: "tablewrap" + (opts.plain ? " plain" : "") },
+           h("table", { class: opts.cls || "" }, thead, tbody));
 }
 
 export function columnsToRows(table) {
@@ -182,15 +314,17 @@ function paintBusy() {
   if (!el) return;
   const on = busyState.count > 0;
   el.classList.toggle("on", on);
-  el.classList.toggle("quiet", on && busyState.blocking === 0);
   const label = busyState.labels[busyState.labels.length - 1] || "Working…";
-  el.querySelector(".label").textContent = label;
+  el.querySelector(".t").textContent = label;
   if (!on) {
-    el.classList.remove("show");
+    el.classList.remove("block");
     clearTimeout(busyState.timer);
     busyState.timer = null;
-  } else if (busyState.blocking > 0 && !busyState.timer && !el.classList.contains("show")) {
-    busyState.timer = setTimeout(() => { busyState.timer = null; if (busyState.blocking > 0) el.classList.add("show"); }, 250);
+  } else if (busyState.blocking > 0 && !busyState.timer && !el.classList.contains("block")) {
+    busyState.timer = setTimeout(() => {
+      busyState.timer = null;
+      if (busyState.blocking > 0) el.classList.add("block");
+    }, 250);
   }
 }
 

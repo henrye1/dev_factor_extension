@@ -1,7 +1,9 @@
 // Results for one zip under one scenario.
 
 import { api } from "./api.js";
-import { h, clear, toast, reportError, fmt, dataTable, tabs, columnsToRows, blank, openDialog, checkChip } from "./ui.js";
+import { h, clear, toast, reportError, fmt, dataTable, tabs, columnsToRows, blank, openDialog,
+         checkChip, card, btn, iconBtn, statusPill, kvGrid, notice, lgdSplit, icon, segmented } from "./ui.js";
+import { lgdRail } from "./rail.js";
 import { lineChart, COLORS } from "./chart.js";
 import { FIELDS, fieldSet, fieldText, paramForm } from "./params.js";
 import { helpButton } from "./help.js";
@@ -14,41 +16,32 @@ const SHAPES = [
   { key: "lgd_ll", name: "Log-logistic", color: COLORS.ll, shape: "ll" },
 ];
 
-function rail(avg, shape) {
-  // Where each tail shape puts the exposure-weighted LGD, against the original LGD.
-  const marks = [{ name: "Original", v: avg.lgd_orig, color: COLORS.file }];
-  for (const s of SHAPES) if (avg[s.key] !== null) marks.push({ name: s.name, v: avg[s.key], color: s.color, selected: s.shape === shape });
-  const vals = marks.map((m) => m.v);
-  let lo = Math.min(...vals), hi = Math.max(...vals);
-  const pad = Math.max((hi - lo) * 0.18, 0.002);
-  lo -= pad; hi += pad;
-  const el = h("div", { class: "rail", role: "img",
-    "aria-label": marks.map((m) => `${m.name} ${m.v.toFixed(4)}`).join(", ") });
-  el.append(h("div", { class: "axis" }));
-  marks.sort((a, b) => a.v - b.v);
-  marks.forEach((m, i) => { m.at = ((m.v - lo) / (hi - lo)) * 100; m.label = m.at; m.row = i % 2 ? "down" : "up"; });
-  // ticks sit at the true value; labels in the same row are pushed apart so they stay readable
-  for (const row of ["up", "down"]) {
-    const group = marks.filter((m) => m.row === row);
-    const gap = 17;
-    for (let i = 1; i < group.length; i++) if (group[i].label - group[i - 1].label < gap) group[i].label = group[i - 1].label + gap;
-    const over = group.length ? group[group.length - 1].label - 94 : 0;
-    if (over > 0) group.forEach((m) => { m.label -= over; });
-    for (let i = group.length - 2; i >= 0; i--) if (group[i + 1].label - group[i].label < gap) group[i].label = group[i + 1].label - gap;
-  }
-  for (const m of marks) {
-    const tick = h("div", { class: "tick" });
-    tick.style.left = m.at + "%";
-    tick.style.background = m.color;
-    const key = h("i");
-    const k = h("span", { class: "k" }, key, m.name + (m.selected ? " (selected)" : ""));
-    key.style.color = m.color;
-    const mark = h("div", { class: `mark ${m.row}` + (m.selected ? " selected" : "") },
-      m.row === "down" ? [k, h("span", { class: "v" }, m.v.toFixed(4))] : [h("span", { class: "v" }, m.v.toFixed(4)), k]);
-    mark.style.left = `clamp(70px, ${m.label}%, calc(100% - 70px))`;
-    el.append(tick, mark);
-  }
-  return el;
+const SHAPE_FORMULA = {
+  exp: "s(b) = e^(−λb)",
+  logn: "s(b) = (1/b)·exp(−(ln b − μ)² / (2σ²))",
+  ll: "s(b) = (b/α)^(β−1) / (1 + (b/α)^β)²",
+};
+
+// Each shape's fitted parameters, with a BOUND flag on any that finished at the edge of its
+// search range: a parameter the data did not pin down is the thing a reviewer must see.
+const SHAPE_PARAMS = {
+  exp: (c, bound) => h("span", null, "λ ", fmt.num(c.lam, 4), " ", bound("λ")),
+  logn: (c, bound) => h("span", null, "μ ", fmt.num(c.mu, 4), " ", bound("μ"),
+                        " · σ ", fmt.num(c.sigma, 4), " ", bound("σ")),
+  ll: (c, bound) => h("span", null, "α ", fmt.num(c.alpha, 4), " ", bound("α"),
+                      " · β ", fmt.num(c.beta, 4), " ", bound("β")),
+};
+
+const SHAPE_DERIVED = {
+  exp: (c) => `half-life ${fmt.num(c.half_life, 1)} mo`,
+  logn: (c) => `peak ${fmt.num(c.logn_peak, 1)} mo`,
+  ll: (c) => (c.ll_peak > 0 ? `peak ${fmt.num(c.ll_peak, 1)} mo` : "no interior peak"),
+};
+
+/** Which shape fitted the data closest, named rather than left to be read off three numbers. */
+function bestFit(cfg) {
+  const best = SHAPES.map((s) => s.shape).reduce((a, b) => (cfg["wsse_" + b] < cfg["wsse_" + a] ? b : a));
+  return `${fmt.sci(cfg["wsse_" + best])} ${best}`;
 }
 
 // A download link that fetches under the busy panel instead of navigating, so a slow workbook
@@ -87,10 +80,10 @@ export async function zipView(pid, did, sid, ctx) {
       d.name + (d.category && d.category !== d.name.replace(/^VB/, "") ? ` (category ${d.category})` : ""))));
   zipPicker.addEventListener("change", () => go(zips.find((d) => String(d.id) === zipPicker.value)));
   zipPicker.style.width = "auto";
-  const zipNav = h("span", { class: "zipnav" },
-    h("button", { type: "button", disabled: idx <= 0, title: "Previous zip", "aria-label": "Previous zip", onclick: () => go(zips[idx - 1]) }, "\u2039"),
+  const zipNav = h("span", { class: "actions" },
+    iconBtn("chevron_left", { title: "Previous zip", disabled: idx <= 0, onclick: () => go(zips[idx - 1]) }),
     zipPicker,
-    h("button", { type: "button", disabled: idx >= zips.length - 1, title: "Next zip", "aria-label": "Next zip", onclick: () => go(zips[idx + 1]) }, "\u203a"));
+    iconBtn("chevron_right", { title: "Next zip", disabled: idx >= zips.length - 1, onclick: () => go(zips[idx + 1]) }));
 
   // ----------------------------------------------------------------- header
   const picker = h("select", { "aria-label": "Scenario" },
@@ -100,38 +93,46 @@ export async function zipView(pid, did, sid, ctx) {
       return h("option", { value: s.id, selected: s.id === sid }, s.name + tag);
     }));
   picker.addEventListener("change", () => { location.hash = `#/p/${pid}/zip/${did}/${picker.value}`; });
-  const runBtn = h("button", { type: "button", class: "primary" }, cell.status === "none" ? "Run scenario" : "Run again");
+  const runBtn = btn(cell.status === "none" ? "Run scenario" : "Run again",
+                     { kind: "primary", ico: "play_arrow" });
   runBtn.addEventListener("click", async () => {
     runBtn.disabled = true;
-    runBtn.textContent = "Running…";
+    runBtn.lastChild.textContent = "Running…";
     try {
       const [out] = await api.post(`/projects/${pid}/scenarios/${sid}/run`, { dataset_id: did });
       toast(out.status === "ok" ? "Run completed" : "The run failed: " + out.error, out.status !== "ok");
       ctx.route();
-    } catch (err) { reportError(err); runBtn.disabled = false; runBtn.textContent = "Run again"; }
+    } catch (err) { reportError(err); runBtn.disabled = false; runBtn.lastChild.textContent = "Run again"; }
   });
 
+  const ctxLine = h("div", { class: "ctx" },
+    h("span", null, "Category ", h("b", null, dataset.category || "\u2014")),
+    h("span", null, "Rows ", h("b", null, fmt.int(p.rows))),
+    h("span", null, "Vintages ", h("b", null, `${p.cohort_count}`), ` ${p.cohort_first} to ${p.cohort_last}`),
+    h("span", null, "Last bucket ", h("b", null, p.last_bucket)),
+    h("span", null, "Data end ", h("b", null, p.report_month_data)),
+    h("span", null, "Rate ", h("b", null, fmt.pct(p.rate_in_file)), " from debug.json"),
+    h("span", null, "Opening exposure ", h("b", null, fmt.moneyShort(p.opening_exposure))));
   const head = h("div", { class: "pagehead" },
-    h("div", null, h("h1", null, dataset.name),
-      h("div", { class: "sub" },
-        `${dataset.category ? "Category " + dataset.category : "No category"}, ${p.cohort_count} vintages ` +
-        `${p.cohort_first} to ${p.cohort_last}, last bucket ${p.last_bucket}, data to ${p.report_month_data}, ` +
-        `rate in file ${fmt.pct(p.rate_in_file)}, opening exposure ${fmt.moneyShort(p.opening_exposure)}`),
+    h("div", null,
+      h("div", { class: "over" }, "Result \u00b7 zip under scenario"),
+      h("h1", null, dataset.name, scenario ? " under " : "", scenario ? h("span", null, scenario.name) : ""),
+      ctxLine,
       p.structure_ok === false
-        ? h("div", { class: "sub tie-bad" }, "The run-off data cannot be used: " + p.structure_problem)
+        ? h("div", { class: "sub bad" }, "The run-off data cannot be used: " + p.structure_problem)
         : null),
     h("div", { class: "actions" },
-      h("label", { class: "small muted", for: "zip" }, "Zip"), zipNav,
-      scenario ? h("label", { class: "small muted", for: "scn" }, "Scenario") : null,
-      scenario ? Object.assign(picker, { id: "scn" }) : null,
-      scenario && canEdit ? runBtn : null,
-      scenario ? h("a", { class: "btn", href: `#/p/${pid}/scenario/${sid}` }, canEdit ? "Edit scenario" : "View scenario") : null));
+      zipNav,
+      scenario ? Object.assign(picker, { id: "scn", "aria-label": "Scenario" }) : null,
+      scenario ? btn(canEdit ? "Edit scenario" : "View scenario",
+                     { ico: "tune", href: `#/p/${pid}/scenario/${sid}` }) : null,
+      scenario && canEdit ? runBtn : null));
   picker.style.width = "auto";
 
   const trail = [{ label: "Projects", href: "#/projects" }, { label: project.name, href: `#/p/${pid}` }, { label: dataset.name }];
   if (!scenario) {
-    return { trail, node: h("div", null, head, h("section", { class: "block" },
-      h("p", { class: "empty" }, "This project has no scenarios yet. Create one on the project page, then run it."))) };
+    return { trail, node: h("div", { class: "page" }, head, card({
+      body: h("p", { class: "empty" }, "This project has no scenarios yet. Create one on the project page, then run it.") })) };
   }
 
   // ------------------------------------------------------------- assumptions
@@ -182,47 +183,47 @@ export async function zipView(pid, did, sid, ctx) {
     });
   };
   const nOverride = Object.keys(override).length;
-  const assumptions = h("section", { class: "block" },
-    h("header", null,
-      h("h2", null, "Assumptions"),
-      h("div", { class: "actions" },
-        h("span", { class: "muted small" }, nOverride
-          ? `${nOverride} value${nOverride === 1 ? "" : "s"} specific to this zip, shown in blue. The rest follow ${scenario.name}.`
-          : `All values follow ${scenario.name}. Select ? on any assumption for an explanation.`),
-        canEdit ? h("button", { type: "button", onclick: editAssumptions }, "Edit assumptions") : null)),
-    h("div", { class: "assume" }, FIELDS.map((f) => {
+  // The ten settings as the summit's first column: one per line, values this zip sets for
+  // itself tinted, every one with its help.
+  const inputsGroup = () => h("div", { class: "grp" },
+    h("div", { class: "over" }, "Inputs \u00b7 assumptions used",
+      canEdit ? h("span", { class: "acts" },
+        btn("Edit", { kind: "ghost", ico: "edit", onclick: editAssumptions })) : null),
+    kvGrid(FIELDS.map((f) => {
       const text = fieldText(f, effective);
       const i = text.indexOf(": ");
-      const own = fieldSet(f, override);
-      return h("div", null,
-        h("span", { class: "k" }, text.slice(0, i), helpButton(f.name)),
-        h("span", { class: "v" + (own ? " ovr" : ""), title: own ? "This zip has its own value" : "" }, text.slice(i + 2)));
-    })));
+      return [text.slice(0, i), text.slice(i + 2),
+              { own: fieldSet(f, override), help: helpButton(f.name) }];
+    })),
+    h("div", { class: "hint" }, nOverride
+      ? `${nOverride} value${nOverride === 1 ? "" : "s"} set for this zip only, tinted. The rest follow ${scenario.name}.`
+      : "All ten follow the scenario. A value set for this zip only is tinted."));
 
   if (!result) {
-    return { trail, node: h("div", null, head, assumptions, h("section", { class: "block" },
-      h("p", { class: "empty" }, `${scenario.name} has not been run for this zip yet.` + (canEdit ? " Select Run scenario, or edit the assumptions and save." : "")))) };
+    return { trail, node: h("div", { class: "page" }, head, card({
+      body: h("p", { class: "empty" }, `${scenario.name} has not been run for this zip yet.` +
+        (canEdit ? " Select Run scenario, or edit the assumptions and save." : "")) })) };
   }
   if (result.status === "error") {
-    return { trail, node: h("div", null, head,
-      h("p", { class: "notice error" }, "This run failed: " + result.error), assumptions,
-      h("section", { class: "block" }, h("h2", null, "Parameters used in the failed run"), paramTable(result.effective_params))) };
+    return { trail, node: h("div", { class: "page" }, head,
+      notice("error", h("b", null, "Run failed. "), result.error),
+      card({ title: "Parameters used in the failed run", body: paramTable(result.effective_params) })) };
   }
 
   const pay = result.payload, avg = pay.averages, cfg = pay.config, prm = result.effective_params;
   const R = pay.results, L = pay.lgd_ts;
   if (result.legacy) {
     // computed before the app was brought in line with the slim workbook: its figures are not current
-    return { trail, node: h("div", null, head,
-      h("p", { class: "notice" }, "This result was computed with an earlier version of the model, before the app was brought in line with the V1 workbook (20 November 2026). Run the scenario again to see current figures."),
-      assumptions) };
+    return { trail, node: h("div", { class: "page" }, head,
+      notice("info", "This result was made by an earlier model version and cannot be shown. ",
+             "Run the scenario again to rebuild it.")) };
   }
   const ORIG = "Original LGD (risk suite, rebuilt)";
   const vintageLine = cfg.vintage_filter
     ? `Vintages from ${cfg.vintage_start} to ${cfg.vintage_last} (${cfg.cohorts_included} of ${cfg.cohorts_total}, ${Math.round(cfg.exposure_share * 100)}% of exposure)`
     : `All vintages (${cfg.vintage_first} to ${cfg.vintage_last}, ${cfg.cohorts_total} vintages)`;
-  if (cfg.report_month) head.querySelector(".sub").append(h("div", null, `Report month ${cfg.report_month} (last month in the data ${cfg.report_month_data})`));
-  head.querySelector(".sub").append(h("div", null, vintageLine));
+  ctxLine.append(h("span", null, "Report month ", h("b", null, cfg.report_month)),
+                 h("span", null, vintageLine));
 
   // ---------------------------------------------------------------- notices
   const selShape = SHAPES.find((x) => x.shape === cfg.shape) || SHAPES[0];
@@ -230,70 +231,115 @@ export async function zipView(pid, did, sid, ctx) {
   if (result.stale) notices.append(h("p", { class: "notice" }, "The scenario, an override or the zip's data changed after this run. The figures below are from the earlier inputs. Run again to refresh them and to export to Excel."));
   for (const w of pay.warnings) notices.append(h("p", { class: "notice" }, w));
 
-  // --------------------------------------------------------------- headline
-  const headline = h("section", { class: "block" },
-    h("header", null, h("h2", null, "Exposure-weighted LGD across all TermSteps"),
-      h("span", { class: "muted small" }, `Run ${fmt.date(result.computed_at)}`)),
-    rail(avg, cfg.shape),
-    facts([
-      ["Change vs original", fmt.signed(avg.change)],
-      ["Tail shape", cfg.shape_label],
-      ["Discount rate", `${fmt.pct(cfg.rate)} (from ${cfg.rate_from})`],
-      ["λ", fmt.num(cfg.lam, 4)],
-      ["Half-life", `${cfg.half_life.toFixed(1)} months`],
-      ["Log-normal μ, σ", `${fmt.num(cfg.mu, 3)}, ${fmt.num(cfg.sigma, 3)}`],
-      ["Log-logistic α, β", `${fmt.num(cfg.alpha, 3)}, ${fmt.num(cfg.beta, 3)}`],
-      ["Credibility cut", fmt.moneyShort(cfg.min_exposure)],
-      ["Observed TermSteps", `${cfg.n_obs} of ${cfg.target_ts} to the target`],
-      [`Balance factor at TermStep ${cfg.target_ts}`, fmt.lgd(cfg.balance_factor_target)],
-    ]));
+  // --------------------------------------------------------------- the summit
+  // The first screenful answers the only two questions that matter on arrival: what is the
+  // number, and can I trust it. Everything after this card is the working.
+  const strip = h("div", { class: "strip" },
+    h("div", { class: "st" }, statusPill(cfg.status), h("span", { class: "mut small" }, "Model status")),
+    ...(pay.checks || []).map((c) => h("div", { class: "ck" },
+      checkChip(c.status), h("span", { class: "nm" }, c.check), h("span", { class: "dt" }, c.detail))));
 
-  // ------------------------------------------------------------------ checks
-  // The workbook's dashboard status: the checks that can flag a run that has finished.
-  const checks = h("section", { class: "block" },
-    h("header", null, h("h2", null, "Model status"),
-      h("span", { class: "chip " + (cfg.status === "READY" ? "ready" : "attention") }, cfg.status)),
-    h("div", { class: "checks" }, (pay.checks || []).map((c) =>
-      h("div", null, checkChip(c.status), h("span", { class: "k" }, c.check), h("span", { class: "v" }, c.detail)))));
+  const marks = SHAPES.map((s) => ({ name: s.name, lgd: avg[s.key], color: s.color,
+                                     selected: s.shape === cfg.shape }));
+  marks.push({ name: "Original", lgd: avg.lgd_orig, color: COLORS.file, selected: false });
 
-  // ------------------------------------------------ forecast curve parameters
-  // Every number behind the three forecast curves: the shape's parameters as fitted and as
-  // used, and the level that anchors the shape on TermStep 1 and on the base row.
+  const summit = h("div", { class: "summit" },
+    h("div", { class: "num" },
+      h("div", { class: "over" }, "Selected LGD \u00b7 exposure-weighted"),
+      lgdSplit(avg.lgd_selected, avg.lgd_orig),
+      h("div", null,
+        h("span", { class: "sw" }), " ",
+        h("b", null, cfg.shape_label), h("span", { class: "mut" }, " selected by scenario")),
+      h("div", { class: "kv" },
+        h("div", null, h("span", { class: "k" }, "Change vs original"),
+          h("span", { class: "delta" }, fmt.bp(avg.change)),
+          h("span", { class: "k" }, fmt.signed10(avg.change))),
+        h("div", null, h("span", { class: "k" }, "Original LGD"),
+          h("span", { class: "delta" }, fmt.lgd7(avg.lgd_orig)),
+          h("span", { class: "k" }, "risk suite, no extension")))),
+    lgdRail(marks, avg.lgd_orig));
+  summit.querySelector(".sw").style.background = selShape.color;
+
+  // inputs, outputs and diagnostics read as three different kinds of thing, so they sit in
+  // three columns rather than one undifferentiated list of facts
+  const swatch = (c) => { const e = h("span", { class: "sw" }); e.style.background = c; return e; };
   const onBound = (cfg.on_bound || "").split(" ").filter(Boolean);
-  const bound = (name) => (onBound.includes(name) ? " (on bound)" : "");
-  const curveRows = [
-    { shape: "Exponential", formula: "s(b) = e^(−λb)", params: `λ = ${fmt.num(cfg.lam, 4)}${bound("λ")}`,
-      extra: `half-life ${cfg.half_life.toFixed(1)} months`, k: "level_exp", wsse: cfg.wsse_exp, sel: cfg.shape === "exp" },
-    { shape: "Log-normal", formula: "s(b) = (1/b)·exp(−(ln b − μ)² / (2σ²))",
-      params: `μ = ${fmt.num(cfg.mu, 3)}${bound("μ")}; σ = ${fmt.num(cfg.sigma, 3)}${bound("σ")}`,
-      extra: `peak at month ${cfg.logn_peak.toFixed(1)}`, k: "level_logn", wsse: cfg.wsse_logn, sel: cfg.shape === "logn" },
-    { shape: "Log-logistic", formula: "s(b) = (b/α)^(β−1) / (1 + (b/α)^β)²",
-      params: `α = ${fmt.num(cfg.alpha, 3)}${bound("α")}; β = ${fmt.num(cfg.beta, 3)}${bound("β")}`,
-      extra: cfg.ll_peak > 0 ? `peak at month ${cfg.ll_peak.toFixed(1)}` : "no interior peak",
-      k: "level_ll", wsse: cfg.wsse_ll, sel: cfg.shape === "ll" },
-  ].map((r) => ({ ...r, shape: r.shape + (r.sel ? " (selected)" : ""), level1: R[r.k][0] }));
-  const sig6 = (v) => (v === null || v === undefined ? blank : v.toPrecision(6));
-  const curveParams = h("section", { class: "block" },
-    h("header", null, h("h2", null, "Tail shape parameters"),
-      h("span", { class: "muted small" },
-        `Fitted on TermStep 1, months ${cfg.fit_start} to ${cfg.ref_cred} (${cfg.fit_points} points), ` +
-        "each point weighted by b ÷ mean(b). Beyond the last credible bucket, " +
-        "RecoveryPct(ts, b) = level(ts) × s(b)."),
-    ),
-    dataTable([
-      { label: "Shape", key: "shape" },
-      { label: "Formula", key: "formula" },
-      { label: "Parameters fitted", key: "params" },
-      { label: "Derived", key: "extra" },
-      { label: "Level, TermStep 1", key: "level1", num: true, fmt: sig6 },
-      { label: "Fit error (WSSE)", key: "wsse", num: true, fmt: fmt.sci },
-    ], curveRows, { plain: true, rowClass: (r) => (r.sel ? "selectedrow" : "") }));
+  const bound = (n) => (onBound.includes(n) ? h("span", { class: "flag" }, "BOUND") : null);
+  const groups = h("div", { class: "groups" },
+    inputsGroup(),
+    h("div", { class: "grp" },
+      h("div", { class: "over" }, "Fitted \u00b7 outputs of the fit"),
+      kvGrid([
+        [[swatch(COLORS.exp), " \u03bb"], h("span", null, fmt.num(cfg.lam, 4), " ", bound("\u03bb"))],
+        ["Half-life", fmt.num(cfg.half_life, 1) + " months"],
+        [[swatch(COLORS.logn), " \u03bc \u00b7 \u03c3"],
+         h("span", null, fmt.num(cfg.mu, 4), " \u00b7 ", fmt.num(cfg.sigma, 4), " ",
+           bound("\u03bc"), bound("\u03c3"))],
+        [[swatch(COLORS.ll), " \u03b1 \u00b7 \u03b2"],
+         h("span", null, fmt.num(cfg.alpha, 4), " \u00b7 ", fmt.num(cfg.beta, 4), " ",
+           bound("\u03b1"), bound("\u03b2"))],
+        ["Fit points", `${cfg.fit_points} months ${cfg.fit_start}\u2013${cfg.ref_cred}`],
+        ["Months added", `${Math.max(...R.months_added)} to ${cfg.max_bucket}`],
+      ])),
+    h("div", { class: "grp" },
+      h("div", { class: "over" }, "Diagnostics \u00b7 how far to trust it"),
+      kvGrid([
+        ["Last credible bucket", String(cfg.ref_cred)],
+        ["Observed TermSteps", `${cfg.n_obs} of ${cfg.target_ts}`],
+        ["Balance factor at target", fmt.lgd(cfg.balance_factor_target)],
+        ["Exposure (weighting)", fmt.moneyShort(avg.exposure_total)],
+        ["Best fit error", bestFit(cfg)],
+        ["Selected fit error", `${fmt.sci(cfg["wsse_" + cfg.shape])} ${cfg.shape}`],
+      ])));
+
+  const summitCard = h("section", { class: "card" }, strip, summit, groups);
+
+  // ------------------------------------------------- tail shape parameters
+  // All three are fitted on every run; the table says what each one produced and what it
+  // would have cost, so choosing between them is a reading rather than a leap of faith.
+  const shapeRows = SHAPES.map((s) => ({
+    key: s.shape,
+    shape: h("span", null, swatch(s.color), " ", s.name,
+             s.shape === cfg.shape ? h("span", { class: "pill p-info" }, "Selected") : null),
+    formula: SHAPE_FORMULA[s.shape],
+    params: SHAPE_PARAMS[s.shape](cfg, bound),
+    derived: SHAPE_DERIVED[s.shape](cfg),
+    level: R["level_" + s.shape][0],
+    wsse: cfg["wsse_" + s.shape],
+    lgd: avg[s.key],
+    change: avg[s.key] - avg.lgd_orig,
+  }));
+  const lowest = shapeRows.reduce((a, b) => (b.wsse < a.wsse ? b : a)).key;
+  const shapeParams = card({
+    title: "Tail shape parameters",
+    note: "All three are fitted on every run; one is selected.",
+    flush: true,
+    body: dataTable([
+      { label: "Shape", key: "shape", num: false },
+      { label: "Formula", key: "formula", num: false },
+      { label: "Fitted parameters", key: "params", num: false },
+      { label: "Derived", key: "derived", num: false },
+      { label: "Level at TermStep 1", key: "level", fmt: (v) => fmt.sci6(v) },
+      { label: "Fit error (WSSE)", key: "wsse",
+        fmt: (v, r) => h("span", null, fmt.sci(v), r.key === lowest ? h("span", { class: "mut" }, " lowest") : null) },
+      { label: "LGD", key: "lgd", fmt: fmt.lgd7 },
+      { label: "Change", key: "change", fmt: fmt.bp },
+    ], shapeRows, { plain: true, rowClass: (r) => (r.key === cfg.shape ? "sel" : "") }),
+  });
 
   // ----------------------------------------------------------------- charts
   // charts stop at the last TermStep that has data; the tables keep every row
   const ts = R.ts, T = L.ts;
   const pts = (xs, ys) => xs.map((x, i) => [x, ys[i]]);
-  const cA = h("div"), cB = h("div"), cC = h("div"), cD = h("div"), cE = h("div"), cF = h("div");
+  const cA = h("div", { class: "ch" }), cB = h("div", { class: "ch" }), cC = h("div", { class: "ch" });
+  const cD = h("div", { class: "ch" }), cE = h("div", { class: "ch" }), cF = h("div");
+  const working = card({
+    title: "The working",
+    note: "Recovery curve first; it is what the tail is fitted to.",
+    body: h("div", { class: "charts" },
+      h("div", { class: "stack" }, cE, cA),
+      h("div", { class: "stack" }, cC, cB, cD)),
+  });
   const APPLIED = "#4a3aa7";
   let applied = { available: false };
   const drawCharts = async () => {
@@ -424,36 +470,41 @@ export async function zipView(pid, did, sid, ctx) {
     { label: "Weight (b ÷ mean b)", key: "weight", num: true, fmt: (v) => fmt.num(v, 4) },
   ], columnsToRows(pay.fit));
   const gaps = L.own_less_derived.filter((v) => v !== null && v !== undefined);
-  const tables = h("section", { class: "block" },
-    h("header", null, h("h2", null, "Tables"),
-      h("div", { class: "actions" },
-        // Excel workbooks are rebuilt from the current inputs, so they wait for a fresh run
-        result.stale
-          ? h("button", { type: "button", disabled: true, title: "Run the scenario again to export to Excel" }, "Excel, values")
-          : h("a", { class: "btn", href: `${base}/export?kind=values`, onclick: dl("Building the values workbook…") }, "Excel, values"),
-        h("a", { class: "btn", href: `${base}/export?kind=csv&table=results`, onclick: dl("Preparing the CSV…") }, "CSV, results"),
-        h("a", { class: "btn", href: `${base}/export?kind=csv&table=lgd_ts`, onclick: dl("Preparing the CSV…") }, "CSV, LGD to Target"),
-        h("a", { class: "btn", href: `${base}/export?kind=csv&table=fit`, onclick: dl("Preparing the CSV…") }, "CSV, fit"),
-        h("a", { class: "btn", href: `/api/projects/${pid}/export/results?scenario_id=${sid}`, title: "One workbook with these tables for every cohort under this scenario",
-          onclick: dl(`Building the all-cohorts workbook for ${scenario.name}…`) }, "Excel, all cohorts"))),
-    tabs([
-      { label: `LGD to TermStep ${cfg.target_ts}`, render: () => h("div", null,
+  const dims = (c, r) => ` ${c} \u00d7 ${r}`;
+  const tables = card({
+    title: "Tables",
+    flush: true,
+    actions: [
+      // Excel workbooks are rebuilt from the current inputs, so they wait for a fresh run
+      result.stale
+        ? btn("Result (Excel)", { ico: "download", disabled: true,
+                                  title: "Run the scenario again to export to Excel" })
+        : btn("Result (Excel)", { ico: "download", href: `${base}/export?kind=values`,
+                                  onclick: dl("Building the values workbook…") }),
+      btn("CSV", { ico: "download", href: `${base}/export?kind=csv&table=results`,
+                   title: "Results by TermStep", onclick: dl("Preparing the CSV…") }),
+      btn("All cohorts", { ico: "download", href: `/api/projects/${pid}/export/results?scenario_id=${sid}`,
+                           title: "One workbook with these tables for every cohort under this scenario",
+                           onclick: dl(`Building the all-cohorts workbook for ${scenario.name}…`) }),
+    ],
+    body: tabs([
+      { label: `LGD to Target${dims(7, L.ts.length)}`, render: () => h("div", { class: "card-b" },
           facts([["Own row less derived", gaps.length
                     ? `${fmt.signed(Math.min(...gaps))} to ${fmt.signed(Math.max(...gaps))}` : blank],
                  [`Balance factor at TermStep ${cfg.target_ts}`, fmt.lgd(cfg.balance_factor_target)]]),
           h("div", { class: "small" }, " "), lgdTable()) },
-      { label: "Results by TermStep", render: resultsTable },
-      { label: "Fit", render: fitTable },
-      { label: "Parameters used", render: () => paramTable(prm, result.overrides) },
-    ]));
+      { label: `Results by TermStep${dims(18, R.ts.length)}`, render: resultsTable },
+      { label: `Fit${dims(3, pay.fit.b.length)}`, render: fitTable },
+      { label: "Parameters used" + dims(3, FIELDS.length), render: () => paramTable(prm) },
+    ]),
+  });
 
   const assistant = (await assistantEnabled())
     ? assistantPanel({ pid, view: `the results of zip ${dataset.name} (category ${dataset.category}) under scenario ${scenario.name}`,
                        canApply: canEdit, onApplied: ctx.route }) : null;
   return {
     trail,
-    node: h("div", null, head, notices, assumptions, headline, checks, curveParams,
-      h("div", { class: "charts" }, cA, cC, cE, cB, cD, cF), tables, assistant),
+    node: h("div", { class: "page" }, head, notices, summitCard, shapeParams, working, tables, assistant),
     after: drawCharts,
   };
 }

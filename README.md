@@ -333,4 +333,6 @@ $py = "$env:USERPROFILE\.venvs\dev_factor_extension\Scripts\python.exe"
 | `docs/*.docx` | **Superseded.** The two scenario-selector manuals describe the methods, overrides, floor and horizons that were removed on 20 November 2026. The Help page in the app (`#/help`) is the current text |
 | `docs/LGD_Tail_Extension_Model_Validation_Documentation.pdf` | The method written up for model validation (20 October): stages, design choices, reconciliation to the validation workbook |
 
-Fonts: IBM Plex Sans, SIL Open Font License (`hazard_ext/web/static/fonts/OFL.txt`).
+Fonts: Source Sans 3, SIL Open Font License (`hazard_ext/web/static/fonts/OFL.txt`), self-hosted.
+Nothing is fetched from a CDN: the app runs under `default-src 'self'`, and the icons are
+inline SVG in `hazard_ext/web/static/js/icons.js` rather than an icon font.
