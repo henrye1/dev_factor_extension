@@ -196,7 +196,7 @@ export async function settingsView(pid, ctx) {
   return {
     trail: [{ label: "Projects", href: "#/projects" }, { label: project.name, href: `#/p/${pid}` }, { label: "Members and curves" }],
     after: () => { drawCurves(); drawComparison(); },
-    node: h("div", null,
+    node: h("div", { class: "page" },
       h("div", { class: "pagehead" }, h("div", null, h("h1", null, "Members and curves"),
         h("div", { class: "sub" }, `${project.name}. Your role: ${project.role}.`))),
       h("section", { class: "block" },

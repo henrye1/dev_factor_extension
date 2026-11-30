@@ -199,7 +199,7 @@ async function adminView() {
   ], users, { plain: true });
   return {
     trail: [{ label: "Projects", href: "#/projects" }, { label: "Users" }],
-    node: h("div", null,
+    node: h("div", { class: "page" },
       h("div", { class: "pagehead" },
         h("div", null, h("h1", null, "Users"), h("div", { class: "sub" }, "Accounts are created here. Project owners then add users to their projects.")),
         h("div", { class: "actions" }, btn("New user", { kind: "primary", ico: "person_add", onclick: create }))),

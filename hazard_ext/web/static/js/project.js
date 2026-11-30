@@ -444,7 +444,7 @@ export async function projectView(pid, ctx) {
   return {
     after: drawCompare,
     trail: [{ label: "Projects", href: "#/projects" }, { label: project.name }],
-    node: h("div", null,
+    node: h("div", { class: "page" },
       project.legacy_results ? h("p", { class: "notice" }, "The app has been brought in line with the V1 workbook. " +
         `Results from the earlier model are out of date and need running again (${project.legacy_results} result${project.legacy_results === 1 ? "" : "s"}).`) : null,
       h("div", { class: "pagehead" },

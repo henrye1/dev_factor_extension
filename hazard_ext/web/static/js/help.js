@@ -215,7 +215,7 @@ export function helpPage() {
     h("p", null, h("b", null, "Changing it: "), PARAM_HELP[k].effect)));
   return {
     trail: [{ label: "Projects", href: "#/projects" }, { label: "Help" }],
-    node: h("div", { class: "helppage" },
+    node: h("div", { class: "page helppage" },
       h("div", { class: "pagehead" }, h("div", null, h("h1", null, "Help"),
         h("div", { class: "sub" }, "What each scenario assumption does, how the three tail shapes differ, and how the LGD is put together. The same text appears behind every ? icon in the app."))),
       shapes, concepts, params),
