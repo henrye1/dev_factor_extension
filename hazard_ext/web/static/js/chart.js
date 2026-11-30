@@ -51,7 +51,11 @@ export function lineChart(host, spec) {
   else host.append(legend, svg);
   host.append(tip);
 
-  const yFmtDefault = spec.yLog ? (v) => Number((v * 100).toPrecision(1)).toString() + "%" : null;
+  const SUP = { "-": "\u207b", 0: "\u2070", 1: "\u00b9", 2: "\u00b2", 3: "\u00b3", 4: "\u2074",
+                5: "\u2075", 6: "\u2076", 7: "\u2077", 8: "\u2078", 9: "\u2079" };
+  const yFmtDefault = spec.yLog
+    ? (v) => "10" + String(Math.round(Math.log10(v))).split("").map((c) => SUP[c]).join("")
+    : null;
   let geo = null;          // geometry of the last draw, used by the pointer handlers
   let cursor = -1;
 
@@ -121,9 +125,16 @@ export function lineChart(host, spec) {
       svg.append(s("line", { class: "grid", x1: m.l, x2: m.l + pw, y1: y, y2: y }));
       svg.append(s("text", { x: m.l - 8, y: y + 4, "text-anchor": "end" }, yFmt(v)));
     }
-    const xt = linearTicks(x0, x1, Math.max(3, Math.floor(pw / 80)));
-    for (const v of xt.ticks) {
-      if (v < x0 - 1e-9 || v > x1 + 1e-9) continue;
+    // Round ticks fall on round numbers, which are rarely where the data starts: a chart of
+    // buckets 1 to 240 would be labelled 100 and 200 and say nothing about where it begins.
+    // So the first value is always labelled, and a round tick that would sit on top of it goes.
+    // asking for three leaves a span of 360 with a step of 200 and so a single label;
+    // four is the fewest that reliably lands on a step the axis can be read from
+    const xt = linearTicks(x0, x1, Math.max(4, Math.floor(pw / 130)));
+    const xticks = xt.ticks.filter((v) => v >= x0 - 1e-9 && v <= x1 + 1e-9);
+    const near = (x1 - x0) * 0.08;
+    const xshown = [x0, ...xticks.filter((v) => Math.abs(v - x0) > near)];
+    for (const v of xshown) {
       const x = sx(v);
       svg.append(s("line", { class: "axisline", x1: x, x2: x, y1: m.t + ph, y2: m.t + ph + 4 }));
       svg.append(s("text", { x, y: m.t + ph + 17, "text-anchor": "middle" }, String(Math.round(v))));
@@ -137,8 +148,8 @@ export function lineChart(host, spec) {
       svg.append(s("rect", { x: a, y: m.t, width: b - a, height: ph,
                              fill: "#0b188f", opacity: "0.06" }));
       if (band.label) {
-        svg.append(s("text", { x: (a + b) / 2, y: m.t + ph - 5, "text-anchor": "middle",
-                               "font-size": "10" }, band.label));
+        svg.append(s("text", { x: a - 5, y: m.t + ph - 8, "text-anchor": "end",
+                               fill: "#0b188f", "font-weight": "600" }, band.label));
       }
     }
     for (const ref of spec.refs || []) {
@@ -146,7 +157,8 @@ export function lineChart(host, spec) {
       const x = sx(ref.x);
       svg.append(s("line", { x1: x, x2: x, y1: m.t, y2: m.t + ph, stroke: "#7b869c", "stroke-width": 1, "stroke-dasharray": "2 4" }));
       const right = x > m.l + pw - 90;
-      svg.append(s("text", { x: x + (right ? -5 : 5), y: m.t + 10, "text-anchor": right ? "end" : "start" }, ref.label));
+      svg.append(s("text", { x: x + (right ? -5 : 5), y: m.t + 10, "text-anchor": right ? "end" : "start",
+                             fill: "#0b188f", "font-weight": "600" }, ref.label));
     }
 
     const clipId = "clip" + Math.random().toString(36).slice(2, 9);

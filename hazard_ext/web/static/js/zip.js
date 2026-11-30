@@ -347,7 +347,12 @@ export async function zipView(pid, did, sid, ctx) {
   // what the tail is actually fitted to and gets the room; the final LGD against the other
   // scenarios is the comparison; change and balance factor are diagnostics, and a diagnostic
   // that is a near-flat line only needs enough height to show that it is flat.
-  const tsPick = segmented([[1, "1"], [12, "12"], [24, "24"], ["other", "Other…"]], 1, (v) => {
+  const tsInput = h("input", { type: "number", min: 1, max: pay.n, value: 1,
+                               "aria-label": "TermStep", hidden: true });
+  // the shape the scenario selected is the curve being bought, so it is named and drawn heavier
+  const shapeTag = (shape) => (cfg.shape === shape ? " (selected)" : "");
+  const shapeWidth = (shape) => (cfg.shape === shape ? 3 : 1.6);
+  const tsPick = segmented([[1, "TermStep 1"], [12, "12"], [24, "24"], ["other", "Other…"]], 1, (v) => {
     if (v === "other") { tsInput.hidden = false; tsInput.focus(); return; }
     tsInput.hidden = true;
     tsInput.value = v;
@@ -356,6 +361,7 @@ export async function zipView(pid, did, sid, ctx) {
   const working = card({
     title: "The working",
     note: "Recovery curve first; it is what the tail is fitted to.",
+    actions: [tsPick, tsInput],
     body: h("div", { class: "charts" },
       h("div", { class: "stack" }, cE),
       h("div", { class: "stack" }, cC, h("div", { class: "sparks" }, cB, cD))),
@@ -383,8 +389,6 @@ export async function zipView(pid, did, sid, ctx) {
     drawCompare();
   };
 
-  const tsInput = h("input", { type: "number", min: 1, max: pay.n, value: 1,
-                               "aria-label": "TermStep", hidden: true });
   let curveToken = 0;
   async function drawCurve(t) {
     const token = ++curveToken;
@@ -402,15 +406,14 @@ export async function zipView(pid, did, sid, ctx) {
         title: `RecoveryPct by month \u00b7 TermStep ${c.ts}`,
         subtitle: "Log scale. Observed to the last credible bucket, then the fitted tail, scaled to the anchor window.",
         xLabel: "Bucket (month after default)", yLog: true,
-        control: [h("span", { class: "mut small" }, "TermStep"), tsPick, tsInput],
         bands: [{ from: Math.max(c.ts, c.last_cred - prm.window + 1), to: c.last_cred,
                   label: `anchor ${Math.max(c.ts, c.last_cred - prm.window + 1)}\u2013${c.last_cred}` }],
         refs: [{ x: c.last_cred, label: `Last credible ${c.last_cred}` }],
         series: [
-          { name: "Observed", color: COLORS.final, dots: true, pts: pts(cut(c.bucket), cut(c.observed)) },
-          { name: "Exponential", color: COLORS.exp, pts: pts(cut(c.bucket), cut(c.exp)) },
-          { name: "Log-normal", color: COLORS.logn, pts: pts(cut(c.bucket), cut(c.logn)) },
-          { name: "Log-logistic", color: COLORS.ll, pts: pts(cut(c.bucket), cut(c.ll)) },
+          { name: "Observed", color: "#020205", width: 1.4, pts: pts(cut(c.bucket), cut(c.observed)) },
+          { name: "Exponential" + shapeTag("exp"), color: COLORS.exp, width: shapeWidth("exp"), pts: pts(cut(c.bucket), cut(c.exp)) },
+          { name: "Log-normal" + shapeTag("logn"), color: COLORS.logn, width: shapeWidth("logn"), pts: pts(cut(c.bucket), cut(c.logn)) },
+          { name: "Log-logistic" + shapeTag("ll"), color: COLORS.ll, width: shapeWidth("ll"), pts: pts(cut(c.bucket), cut(c.ll)) },
           ...(c.applied ? [{ name: `Client applied (${c.applied_label})`, color: APPLIED, dash: true, pts: pts(cut(c.bucket), cut(c.applied)) }] : []),
         ],
       });

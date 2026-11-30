@@ -299,6 +299,7 @@ label { display: block; font-size: 12px; color: #4a4a55; font-weight: 600; margi
 .card-h .cnt { font-weight: 500; color: #707070; }
 .card-h .acts .acts { display: contents; }
 .card-h select { width: auto; min-width: 150px; height: 30px; padding: 0 8px; }
+.card-h input[type=number] { width: 90px; height: 30px; }
 .rowacts { display: flex; gap: 4px; justify-content: flex-end; }
 tr.rownote td { background: #fff8f8; color: #d20101; font-size: 12px; text-align: left; }
 tr.rownote td svg { vertical-align: -3px; }
