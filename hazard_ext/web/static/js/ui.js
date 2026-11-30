@@ -62,6 +62,11 @@ export const fmt = {
     const d = Math.abs(b) < 10 ? 2 : 1;
     return (b > 0 ? "+" : b < 0 ? "\u2212" : "") + Math.abs(b).toFixed(d) + " bp";
   },
+  // a created-on date: the minute it happened is noise in a list of projects
+  day: (iso) => {
+    if (!iso) return blank;
+    return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  },
   date: (iso) => {
     if (!iso) return blank;
     const d = new Date(iso);

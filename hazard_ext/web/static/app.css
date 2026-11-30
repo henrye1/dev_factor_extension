@@ -184,8 +184,8 @@ svg text{font-family:"Source Sans 3","Source Sans Pro",Arial,sans-serif;font-siz
    map them onto the rules above rather than duplicating them. */
 .topbar { height: 50px; background: #0b188f; color: #f9faf9; display: flex; align-items: center;
           gap: 16px; padding: 0 20px; flex-wrap: wrap; }
-.brand { color: #f9faf9; text-decoration: none; }
-.brand:hover { color: #f9faf9; text-decoration: none; }
+.brand { text-decoration: none; color: #f9faf9; }
+.card.flat > .card-b { padding: 0; overflow: hidden; border-radius: 7px; }
 .crumbs { color: #ebf7e8; font-size: 14px; display: flex; gap: 6px; align-items: center;
           flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; }
 .crumbs a { color: #ebf7e8; text-decoration: none; }
@@ -252,6 +252,17 @@ label { display: block; font-size: 12px; color: #4a4a55; font-weight: 600; margi
 .lbl label { margin: 0; }
 .row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
 .row > .field { flex: 1; min-width: 160px; }
+
+/* projects list: the name carries the row, its description sits under it in small grey */
+.page.narrow { max-width: 1100px; width: 100%; margin: 0 auto; }
+.pcell { padding: 10px 12px; }
+.pname { font-weight: 700; font-size: 15px; text-decoration: none; }
+.psub { font-size: 12px; color: #707070; font-weight: 500; margin-top: 2px; }
+.card.dashed { border-style: dashed; }
+.card-b.empty { display: flex; gap: 14px; align-items: center; }
+.card-b.empty > svg { color: #0b188f; flex: none; }
+.card-b.empty .grow { flex: 1; min-width: 0; }
+a.ib { text-decoration: none; }
 
 /* page head, status chips, small type */
 .pagehead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px;

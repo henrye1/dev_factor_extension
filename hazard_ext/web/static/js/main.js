@@ -2,7 +2,7 @@
 
 import { api, setSignedOutHandler } from "./api.js";
 import { h, clear, toast, reportError, openDialog, field, fmt, dataTable, beginBusy,
-         btn, card, icon, notice } from "./ui.js";
+         btn, card, icon, pill, notice } from "./ui.js";
 import { projectView } from "./project.js";
 import { zipView } from "./zip.js";
 import { scenarioView } from "./scenario.js";
@@ -109,24 +109,43 @@ async function projectsView() {
       }],
     });
   };
-  const body = projects.length
-    ? dataTable([
-        { label: "Project", key: "name", fmt: (v, r) => h("a", { href: `#/p/${r.id}` }, v) },
-        { label: "Description", key: "description" },
-        { label: "Zips", key: "datasets", num: true },
-        { label: "Scenarios", key: "scenarios", num: true },
-        { label: "Your role", key: "role" },
-        { label: "Created", key: "created_at", fmt: fmt.date },
-      ], projects, { plain: true })
-    : h("p", { class: "empty" }, "You are not a member of any project yet. Create one, or ask a project owner to add you.");
+  // One row per project, reading left to right the way the question is asked: which project,
+  // what may I do in it, how much is in it, are its results still good, how old is it.
+  const table = dataTable([
+    { label: "Project", key: "name", num: false, cls: "pcell", fmt: (v, r) => h("div", null,
+        h("a", { class: "pname", href: `#/p/${r.id}` }, v),
+        r.description ? h("div", { class: "psub" }, r.description) : null) },
+    { label: "Your role", key: "role", num: false,
+      fmt: (v) => pill(v.charAt(0).toUpperCase() + v.slice(1), v === "owner" ? "info" : "draft") },
+    { label: "Zips", key: "datasets" },
+    { label: "Scenarios", key: "scenarios" },
+    // a project is only as current as its oldest result, so one stale run speaks for the row
+    { label: "Results", key: "results_stale", num: false, fmt: (stale, r) =>
+        stale ? pill(`${stale} out of date`, "stale")
+        : r.results_current ? pill(`${r.results_current} current`, "ready")
+        : h("span", { class: "mut" }, "—") },
+    { label: "Created", key: "created_at", num: false, fmt: fmt.day },
+    { label: "", key: "id", fmt: (id) => h("a", { class: "ib", href: `#/p/${id}`,
+        "aria-label": "Open project" }, icon("arrow_forward")) },
+  ], projects, { plain: true });
+
+  const empty = h("section", { class: "card dashed" },
+    h("div", { class: "card-b empty" },
+      icon("folder_open", { size: 28 }),
+      h("div", { class: "grow" },
+        h("b", null, "No projects yet"),
+        h("div", { class: "psub" }, "Create one, then drop the debug zips into it. " +
+          "Ask an owner to add you if the project already exists.")),
+      btn("New project", { kind: "primary", onclick: create })));
+
   return {
     trail: [{ label: "Projects" }],
-    node: h("div", { class: "page" },
+    node: h("div", { class: "page narrow" },
       h("div", { class: "pagehead" },
-        h("div", null, h("div", { class: "over" }, "Projects"), h("h1", null, "Projects"),
-          h("div", { class: "sub" }, "Each project holds its own zips, scenarios, applied curves and members.")),
+        h("div", null, h("h1", null, "Projects"),
+          h("div", { class: "sub" }, "Projects you are a member of.")),
         h("div", { class: "actions" }, btn("New project", { kind: "primary", ico: "add", onclick: create }))),
-      card({ body, flush: !projects.length ? false : true })),
+      projects.length ? card({ body: table, cls: "flat" }) : empty),
   };
 }
 

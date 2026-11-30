@@ -98,8 +98,20 @@ def list_projects(user: User = Depends(current_user), db: Session = Depends(get_
                                .group_by(model.project_id)).all())
 
     n_data, n_scen = counts(Dataset), counts(Scenario)
+    # results, split by whether an assumption has changed under them since they were computed
+    n_res: dict[int, dict[bool, int]] = {}
+    if ids:
+        for pid, stale, n in db.execute(
+                select(Scenario.project_id, Result.stale, func.count())
+                .join(Result, Result.scenario_id == Scenario.id)
+                .where(Scenario.project_id.in_(ids), Result.status == "ok")
+                .group_by(Scenario.project_id, Result.stale)).all():
+            n_res.setdefault(pid, {})[bool(stale)] = n
     return [{"id": p.id, "name": p.name, "description": p.description, "role": role,
-             "datasets": n_data.get(p.id, 0), "scenarios": n_scen.get(p.id, 0), "created_at": iso(p.created_at)}
+             "datasets": n_data.get(p.id, 0), "scenarios": n_scen.get(p.id, 0),
+             "results_current": n_res.get(p.id, {}).get(False, 0),
+             "results_stale": n_res.get(p.id, {}).get(True, 0),
+             "created_at": iso(p.created_at)}
             for p, role in rows]
 
 
