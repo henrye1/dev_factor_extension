@@ -2,10 +2,10 @@
 
 import { api } from "./api.js";
 import { h, clear, toast, reportError, openDialog, confirmDialog, field, fmt, dataTable,
-         structureCell, card, btn, iconBtn, icon, pill, segmented, notice } from "./ui.js";
-import { SHAPES, vintageText } from "./params.js";
+         card, btn, iconBtn, icon, menu, menuItems, pill, segmented, notice } from "./ui.js";
+import { SHAPES } from "./params.js";
 import { COLORS } from "./chart.js";
-import { applyFilters, compareBlock, filterBar, loadView, saveView } from "./compare.js";
+import { applyFilters, compareBlock, filterChips, loadView, saveView } from "./compare.js";
 import { assistantEnabled, assistantPanel } from "./assistant.js";
 
 export function statusChip(cell) {
@@ -55,19 +55,19 @@ export async function projectView(pid, ctx) {
     detail.append(
       h("div", { class: "hd" }, h("b", null, d.name), h("div", { class: "mut small" }, s.name)),
       h("div", { class: "bd" },
-        h("div", { class: "ctx" },
-          h("span", null, "Selected LGD"), h("span", { class: "mxlegend" }, "Change")),
-        h("div", { class: "ctx" },
-          h("span", { class: "lgd" }, fmt.lgd7(sm.lgd_selected)),
-          h("span", { class: "lgd" }, fmt.bp(sm.change))),
+        // the number and its change read as a pair: one against each edge of the panel
+        h("div", { class: "pair" },
+          h("div", null, h("div", { class: "cap" }, "Selected LGD"),
+            h("div", { class: "lgd" }, fmt.lgd7(sm.lgd_selected))),
+          h("div", { class: "r" }, h("div", { class: "cap" }, "Change"),
+            h("div", { class: "chg" }, fmt.bp(sm.change)))),
         h("div", { class: "mut small" },
           "Original ", fmt.lgd7(sm.lgd_orig), " \u00b7 shape ", swatchFor(sm.shape), " ", sm.shape_label),
-        sm.vintages ? h("div", { class: "mut small" }, "Vintages ", sm.vintages) : null,
-        h("div", null, sm.status === "READY"
+        h("div", { class: "stat" }, sm.status === "READY"
           ? h("span", { class: "pill p-ready" }, "READY")
           : h("span", { class: "pill p-att" }, "ATTENTION"),
           h("span", { class: "mut small" }, sm.status === "READY"
-            ? " All three checks pass" : " One or more checks need a look")),
+            ? "All three checks pass" : "One or more checks need a look")),
         btn("Open result", { kind: "primary", ico: "open_in_full",
                              href: `#/p/${pid}/zip/${d.id}/${s.id}` })));
   };
@@ -77,6 +77,13 @@ export async function projectView(pid, ctx) {
     e.style.background = SHAPE_COLOR[shape] || COLORS.file;
     return e;
   }
+
+  const markCurrent = (box, s, d, c) => {
+    const was = matrixHost.querySelector(".cell.on");
+    if (was) was.classList.remove("on");
+    box.classList.add("on");
+    showDetail(s, d, c);
+  };
 
   const cellNode = (s, d, scale) => {
     const c = cells.get(`${s.id}:${d.id}`);
@@ -98,19 +105,21 @@ export async function projectView(pid, ctx) {
       class: "cell" + (attention ? " att" : "") + (c.stale ? " stale" : ""),
       type: "button",
       onclick: () => { location.hash = `#/p/${pid}/zip/${d.id}/${s.id}`; },
-      onmouseenter: () => showDetail(s, d, c),
-      onfocus: () => showDetail(s, d, c),
+      onmouseenter: () => markCurrent(box, s, d, c),
+      onfocus: () => markCurrent(box, s, d, c),
     });
     const tag = c.legacy ? ["stale", "LEGACY", "Computed with an earlier version of the model"]
       : c.stale ? ["stale", "STALE", "Inputs changed after this run; re-run to export"]
-      : attention ? ["att", "ATTN", "A check on this run needs a look"]
-      : c.has_override ? ["ovr", "OVR", "This zip has its own value for a setting"] : null;
-    const first = lead === "bp" ? fmt.bp(sm.change) : fmt.lgd(sm.lgd_selected);
-    const second = lead === "bp" ? fmt.lgd(sm.lgd_selected) : fmt.bp(sm.change);
+      : attention ? ["att", "ATTN", "A check on this run needs a look"] : null;
+    // five decimals: the fourth is where two scenarios on the same zip part company
+    const first = lead === "bp" ? fmt.bp(sm.change) : fmt.lgd5(sm.lgd_selected);
+    const second = lead === "bp" ? fmt.lgd5(sm.lgd_selected) : fmt.bp(sm.change);
+    const ovr = c.has_override
+      ? h("span", { class: "tag ovr", title: "This zip has its own value for a setting" }, "OVR") : null;
     box.append(
-      h("div", { class: "l1" }, swatchFor(sm.shape), first,
+      h("div", { class: "l1" }, swatchFor(sm.shape), h("span", { class: "v" }, first),
         tag ? h("span", { class: "tag " + tag[0], title: tag[2] }, tag[1]) : null),
-      h("div", { class: "l2" }, second));
+      h("div", { class: "l2" }, h("span", null, second), ovr));
     const bar = h("div", { class: "bar" }, h("i"));
     bar.firstChild.style.width = Math.min(100, (Math.abs(sm.change || 0) / scale) * 100) + "%";
     box.append(bar);
@@ -135,6 +144,8 @@ export async function projectView(pid, ctx) {
     }
   };
 
+  const scMeta = new Map(scenarios.map((sc) => [sc.id, sc]));
+
   const drawMatrix = () => {
     clear(matrixHost);
     const { datasets, scenarios: scns } = applyFilters(view, matrix.datasets, matrix.scenarios);
@@ -150,11 +161,16 @@ export async function projectView(pid, ctx) {
     const scale = biggestChange();
     const pivot = view.pivot === true;        // true: scenarios down the side, cohorts across
     const rowItems = pivot ? scns : datasets, colItems = pivot ? datasets : scns;
-    const rowLink = (it) => pivot ? h("a", { href: `#/p/${pid}/scenario/${it.id}` }, it.name)
-      : h("div", null, h("a", { href: `#/p/${pid}/zip/${it.id}` }, it.name),
-          h("div", { class: "mut small" }, it.category ? `Category ${it.category}` : "No category"));
-    const colLink = (it) => pivot ? h("a", { href: `#/p/${pid}/zip/${it.id}` }, it.name + (it.category ? ` (${it.category})` : ""))
-      : h("a", { href: `#/p/${pid}/scenario/${it.id}` }, it.name);
+    // A scenario is named by its shape and its vintage window, so the heading carries both:
+    // the swatch ties the column to the lines on the chart below, the tag to the years it keeps.
+    const scHead = (it) => {
+      const prm = (scMeta.get(it.id) || {}).params || {};
+      return h("span", null, swatchFor(prm.shape), " ", it.name,
+        prm.vintage_years ? h("span", { class: "mut" }, ` ${prm.vintage_years}y`) : null);
+    };
+    const zipHead = (it) => h("span", null, it.name);
+    const rowLink = (it) => (pivot ? scHead(it) : zipHead(it));
+    const colLink = (it) => (pivot ? zipHead(it) : scHead(it));
     const thead = h("thead", null, h("tr", null, h("th", { class: "rh" }, pivot ? "Scenario" : "Zip"),
       colItems.map((it) => h("th", null, colLink(it)))));
     const tbody = h("tbody");
@@ -164,24 +180,33 @@ export async function projectView(pid, ctx) {
       tbody.append(tr);
     }
     const table = h("table", { class: "mx" }, thead, tbody);
+    table.style.minWidth = (110 + colItems.length * 105) + "px";
+    table.style.maxWidth = (110 + colItems.length * 155) + "px";
     table.addEventListener("keydown", gridKeys);
     matrixHost.append(h("div", { class: "mxwrap" },
       h("div", { class: "mxscroll" }, table),
-      h("div", { class: "mxside" }, detail,
+      h("aside", { class: "mxside" }, detail,
         h("div", { class: "hint" },
           "Arrow keys move between cells; Enter opens. Hover or focus a cell to see it here."))));
     // the panel starts on the first cell that has a result, so it is never empty
     const firstOk = pivot
       ? rowItems.flatMap((r) => colItems.map((c) => [r, c])).find(([r, c]) => (cells.get(`${r.id}:${c.id}`) || {}).status === "ok")
       : rowItems.flatMap((r) => colItems.map((c) => [c, r])).find(([s, d]) => (cells.get(`${s.id}:${d.id}`) || {}).status === "ok");
-    if (firstOk) showDetail(firstOk[0], firstOk[1], cells.get(`${firstOk[0].id}:${firstOk[1].id}`));
+    if (firstOk) {
+      const box = matrixHost.querySelector(".cell:not(.none)");
+      if (box) box.classList.add("on");
+      showDetail(firstOk[0], firstOk[1], cells.get(`${firstOk[0].id}:${firstOk[1].id}`));
+    }
   };
+  const compareCtl = h("div", { class: "acts" });
   const drawCompare = () => {
     clear(compareHost);
+    clear(compareCtl);
     const { datasets, scenarios: scns } = applyFilters(view, matrix.datasets, matrix.scenarios);
     if (!datasets.length || !scns.length || !series.length) return;
     const block = compareBlock({ pid, datasets, scenarios: scns, series, view,
       onView: (v) => { view = { ...view, ...v }; saveView(pid, view); } });
+    compareCtl.append(...block.controls);     // the switches belong in the card's own header
     compareHost.append(block.node);
     block.draw();
   };
@@ -198,10 +223,13 @@ export async function projectView(pid, ctx) {
     h("span", { class: "nw" }, h("span", { class: "tag ovr" }, "OVR"), " zip override"),
     h("span", null, "\u2014 not run"));
   if (matrix.datasets.length && matrix.scenarios.length) {
-    filterHost.append(filterBar(pid, matrix.datasets, matrix.scenarios, view, onFilter));
+    const [zipChip, scenChip] = filterChips(matrix.datasets, matrix.scenarios, view, onFilter);
+    filterHost.append(h("div", { class: "showbar" },
+      h("span", { class: "lbl" }, "Show"), zipChip, scenChip, mxLegend));
+  } else {
+    filterHost.append(h("div", { class: "showbar" }, mxLegend));
   }
   drawMatrix();
-  const matrixNode = h("div", null, filterHost, matrixHost);
   const runAll = async (b) => {
     b.disabled = true;
     b.lastChild.textContent = "Running…";
@@ -216,8 +244,14 @@ export async function projectView(pid, ctx) {
   const uploads = h("ul", { class: "uploads" });
   const input = h("input", { type: "file", accept: ".zip", multiple: true });
   const drop = h("div", { class: "drop", tabindex: "0", role: "button" },
-    "Drop debug zips here, or click to choose. Several at once is fine. runoff_triangle.csv and debug.json are read, as the workbook reads them. " +
-    "Dropping a zip that is already in the project replaces it in place, keeping its name and its per-zip values.", input);
+    icon("upload_file", { size: 28 }),
+    h("div", { class: "grow" },
+      h("b", null, "Drop debug zips here"), " ", h("span", { class: "mut" }, "or"), " ",
+      h("span", { class: "link" }, "choose files"),
+      h("div", { class: "lbl" },
+        "Several at once. Each is checked for run-off structure on upload. A zip already in the " +
+        "project is replaced in place, keeping its name and its per-zip values.")),
+    input);
   const send = async (files) => {
     const list = [...files].filter((f) => f.name.toLowerCase().endsWith(".zip"));
     if (!list.length) return toast("Choose .zip files", true);
@@ -270,21 +304,34 @@ export async function projectView(pid, ctx) {
   const deleteZip = (d) => confirmDialog(`Delete ${d.name}?`,
     "Its stored data, overrides and results in every scenario are deleted. The original zip is not kept, so it would have to be uploaded again.",
     "Delete zip", async () => { await api.del(`/projects/${pid}/datasets/${d.id}`); toast("Deleted"); refresh(); });
+  // Half the page wide, so only what tells one zip from another: the LGD window and the file
+  // name are on the zip's own page, a click away, and the run-off problem gets its own line.
   const zipTable = project.datasets.length ? dataTable([
-    { label: "Zip", key: "name", fmt: (v, d) => h("div", null, h("a", { href: `#/p/${pid}/zip/${d.id}` }, v), h("div", { class: "small muted" }, d.filename)) },
-    { label: "Category", key: "category" },
-    { label: "Rows", key: "profile", num: true, fmt: (p) => fmt.int(p.rows) },
-    { label: "Last bucket", key: "profile", num: true, fmt: (p) => p.last_bucket },
-    { label: "Rate in file", key: "profile", num: true, fmt: (p) => fmt.pct(p.rate_in_file) },
-    { label: "Opening exposure", key: "profile", num: true, fmt: (p) => fmt.moneyShort(p.opening_exposure) },
-    { label: "Last month in the data", key: "profile", fmt: (p) => p.report_month_data },
-    { label: "LGD window", key: "parameters", fmt: (p) => (p.LgdMinDate ? `${p.LgdMinDate} to ${p.LgdMaxDate}` : "–") },
-    { label: "Vintages", key: "profile", fmt: (p) => `${p.cohort_first} to ${p.cohort_last} (${p.cohort_count})` },
-    { label: "Run-off structure", key: "profile", fmt: (p) => structureCell(p) },
-    ...(canEdit ? [{ label: "", key: "id", fmt: (_, d) => h("div", { class: "actions" },
-        iconBtn("edit", { title: "Edit this zip", onclick: () => editZip(d) }),
-        iconBtn("delete", { title: "Delete this zip", onclick: () => deleteZip(d) })) }] : []),
-  ], project.datasets, { plain: true }) : h("p", { class: "empty" }, "No zips yet.");
+    { label: "Name", key: "name", num: false, fz: true,
+      fmt: (v, d) => h("a", { href: `#/p/${pid}/zip/${d.id}`, title: d.filename }, v) },
+    { label: "Category", key: "category", num: false },
+    { label: "Rows", key: "profile", fmt: (pf) => fmt.int(pf.rows) },
+    { label: "Last bucket", key: "profile", fmt: (pf) => pf.last_bucket },
+    { label: "Rate", key: "profile", fmt: (pf) => fmt.pct(pf.rate_in_file) },
+    { label: "Opening exp.", key: "profile", fmt: (pf) => fmt.moneyShort(pf.opening_exposure) },
+    { label: "Data end", key: "profile", fmt: (pf) => pf.report_month_data },
+    { label: "Vintages", key: "profile",
+      fmt: (pf) => `${pf.cohort_count} \u00b7 ${pf.cohort_first}\u2026` },
+    { label: "Run-off", key: "profile", num: false,
+      fmt: (pf) => (pf.structure_ok === false ? pill("Broken", "err") : pill("OK", "ready")) },
+    ...(canEdit ? [{ label: "", key: "id", fmt: (_, d) => h("div", { class: "rowacts" },
+        iconBtn("edit", { title: `Edit ${d.name}`, onclick: () => editZip(d) }),
+        iconBtn("more_horiz", { title: `More for ${d.name}`,
+          onclick: (ev) => menu(ev.currentTarget, menuItems([
+            { label: "Open this zip", ico: "open_in_full", href: `#/p/${pid}/zip/${d.id}` },
+            { label: "Delete zip", ico: "delete", danger: true, onclick: () => deleteZip(d) },
+          ]), { align: "right", width: 190 }) })) }] : []),
+  ], project.datasets, { plain: true,
+    rowNote: (d) => (d.profile && d.profile.structure_ok === false
+      ? h("span", null, icon("error", { size: 16 }), " ", `${d.name}: ${d.profile.structure_problem}`)
+      : null),
+    elide: { head: 6, tail: 1, label: (a, b, n) => `\u2026 ${n} more zips` },
+  }) : h("p", { class: "empty" }, "No zips yet.");
 
   // --------------------------------------------------------------- scenarios
   const newScenario = () => {
@@ -321,37 +368,73 @@ export async function projectView(pid, ctx) {
   };
   const delScenario = (sc) => confirmDialog(`Delete ${sc.name}?`, "The scenario, its overrides and its results are deleted.",
     "Delete scenario", async () => { await api.del(`/projects/${pid}/scenarios/${sc.id}`); toast("Deleted"); refresh(); });
+  // How a scenario's results stand across every zip, in one phrase: current is the only state
+  // that can be exported, so anything else is named and counted rather than left to be found.
+  const resultsFor = (sid) => {
+    const mine = matrix.cells.filter((c) => c.scenario_id === sid);
+    const n = { current: 0, stale: 0, attention: 0, error: 0, none: 0 };
+    for (const c of mine) {
+      if (c.status === "none") n.none += 1;
+      else if (c.status === "error") n.error += 1;
+      else if (c.stale || c.legacy) n.stale += 1;
+      else if ((c.summary || {}).status === "ATTENTION") n.attention += 1;
+      else n.current += 1;
+    }
+    const parts = [];
+    if (n.current) parts.push(h("span", null, `${n.current} current`));
+    if (n.attention) parts.push(h("span", { class: "warn" }, `${n.attention} attention`));
+    if (n.stale) parts.push(h("span", { class: "warn" }, `${n.stale} stale`));
+    if (n.error) parts.push(h("span", { class: "bad" }, `${n.error} error`));
+    if (n.none) parts.push(h("span", { class: "mut" }, `${n.none} not run`));
+    if (!parts.length) return h("span", { class: "mut" }, "\u2014");
+    return h("span", { class: "res" }, parts.flatMap((x, i) => (i ? [" \u00b7 ", x] : [x])));
+  };
+  const dl = (label) => (ev) => {
+    ev.preventDefault();
+    api.download(ev.currentTarget.href, label).catch(reportError);
+  };
   const scTable = scenarios.length ? dataTable([
-    { label: "Scenario", key: "name", fmt: (v, s) => h("div", null, h("a", { href: `#/p/${pid}/scenario/${s.id}` }, v),
-        s.description ? h("div", { class: "small muted" }, s.description) : null) },
-    { label: "Tail shape", key: "params", fmt: (p) => SHAPES[p.shape] },
-    { label: "Vintages", key: "params", fmt: (p) => vintageText(p) + (p.report_date ? `, to ${p.report_date}` : "") },
-    { label: "Target / MaxBucket", key: "params", num: true, fmt: (p) => `${p.target_ts} / ${p.max_bucket}` },
-    { label: "MinExposure", key: "params", num: true, fmt: (p) => fmt.moneyShort(p.min_exposure) },
-    { label: "Overrides", key: "overrides", num: true, fmt: (o) => Object.keys(o).length || "–" },
-    { label: "Results for every cohort", key: "id", fmt: (_, s) => {
-        const ran = matrix.cells.some((c) => c.scenario_id === s.id && c.status === "ok");
-        if (!ran) return h("span", { class: "muted small" }, "Run the scenario first");
-        const dl = (bundle, label) => (ev) => { ev.preventDefault(); api.download(ev.currentTarget.href, label).catch(reportError); };
-        return h("div", { class: "actions" },
-          btn("All cohorts", { ico: "download", href: `/api/projects/${pid}/export/results?scenario_id=${s.id}`,
-            title: "One workbook: every cohort's Results and LGD-to-Target tables, parameters and checks",
-            onclick: dl("xlsx", `Building the all-cohorts workbook for ${s.name}…`) }),
-          btn("Workbooks (zip)", { ico: "download", href: `/api/projects/${pid}/export/results?scenario_id=${s.id}&bundle=zip`,
-            title: "A zip holding each cohort's values workbook",
-            onclick: dl("zip", `Building a values workbook for every cohort under ${s.name}…`) }));
-      } },
-    ...(canEdit ? [{ label: "", key: "id", fmt: (_, s) => {
-        const run = btn("Run", { kind: "primary", ico: "play_arrow" });
-        run.addEventListener("click", () => runOne(s, run));
-        return h("div", { class: "actions" }, run,
-          iconBtn("save", { title: "Copy this scenario", onclick: () => clone(s) }),
-          iconBtn("delete", { title: "Delete this scenario", onclick: () => delScenario(s) }));
+    { label: "Name", key: "name", num: false, fz: true,
+      fmt: (v, sc) => h("a", { href: `#/p/${pid}/scenario/${sc.id}`, title: sc.description || null }, v) },
+    { label: "Shape", key: "params", num: false,
+      fmt: (prm) => h("span", null, swatchFor(prm.shape), " ", prm.shape, h("span", { class: "vh" }, SHAPES[prm.shape])) },
+    { label: "Vintages", key: "params",
+      fmt: (prm) => (prm.vintage_years ? `${prm.vintage_years}y` : "all") },
+    { label: "Target / Max", key: "params", fmt: (prm) => `${prm.target_ts} / ${prm.max_bucket}` },
+    { label: "MinExp.", key: "params", fmt: (prm) => fmt.moneyShort(prm.min_exposure) },
+    { label: "Overrides", key: "overrides", fmt: (o) => Object.keys(o).length || "0" },
+    { label: "Results", key: "id", num: false, fmt: (_, sc) => resultsFor(sc.id) },
+    ...(canEdit ? [{ label: "", key: "id", fmt: (_, sc) => {
+        const run = iconBtn("play_arrow", { title: `Run ${sc.name} on every zip` });
+        run.addEventListener("click", () => runOne(sc, run));
+        const ran = matrix.cells.some((c) => c.scenario_id === sc.id && c.status === "ok");
+        return h("div", { class: "rowacts" },
+          h("a", { class: "ib", href: `#/p/${pid}/scenario/${sc.id}`, "aria-label": `Edit ${sc.name}`,
+                   title: `Edit ${sc.name}` }, icon("tune")),
+          run,
+          iconBtn("more_horiz", { title: `More for ${sc.name}`,
+            onclick: (ev) => menu(ev.currentTarget, menuItems([
+              ran ? { label: "All zips (Excel)", ico: "download",
+                      href: `/api/projects/${pid}/export/results?scenario_id=${sc.id}`,
+                      title: "One workbook: every zip's Results and LGD-to-Target tables, parameters and checks",
+                      onclick: dl(`Building the all-zips workbook for ${sc.name}\u2026`) } : null,
+              ran ? { label: "Workbooks (zip)", ico: "download",
+                      href: `/api/projects/${pid}/export/results?scenario_id=${sc.id}&bundle=zip`,
+                      title: "A zip holding each zip's values workbook",
+                      onclick: dl(`Building a values workbook for every zip under ${sc.name}\u2026`) } : null,
+              ran ? null : { label: "Run it to export", ico: "play_arrow", onclick: () => runOne(sc, run) },
+              null,
+              { label: "Copy scenario", ico: "save", onclick: () => clone(sc) },
+              { label: "Delete scenario", ico: "delete", danger: true, onclick: () => delScenario(sc) },
+            ].filter((x) => x !== undefined)), { align: "right", width: 210 }) }));
       } }] : []),
-  ], scenarios, { plain: true }) : h("p", { class: "empty" }, "No scenarios yet. A scenario is a named set of parameters that runs against every zip.");
+  ], scenarios, { plain: true,
+    elide: { head: 6, tail: 1, label: (a, b, n) => `\u2026 ${n} more scenarios` },
+  }) : h("p", { class: "empty" }, "No scenarios yet. A scenario is a named set of parameters that runs against every zip.");
 
   const outstanding = matrix.cells.filter((c) => c.status !== "ok" || c.stale || c.legacy).length;
   const total = matrix.datasets.length * matrix.scenarios.length;
+  const fullScale = (biggestChange() * 10000).toFixed(biggestChange() * 10000 < 10 ? 1 : 0);
   const runAllBtn = btn(outstanding ? `Run ${outstanding} stale or not run` : "Run all scenarios",
                         { kind: "primary", ico: "play_arrow" });
   runAllBtn.addEventListener("click", () => runAll(runAllBtn));
@@ -382,18 +465,23 @@ export async function projectView(pid, ctx) {
           canEdit && matrix.datasets.length && matrix.scenarios.length ? runAllBtn : null)),
       card({
         title: "Exposure-weighted selected LGD",
-        note: "Cell: change vs original in basis points \u00b7 LGD below \u00b7 bar = size of the change",
+        note: `Cell: LGD (5dp) \u00b7 change vs original in bp \u00b7 bar = size of change (full = ${fullScale} bp)`,
         actions: matrix.datasets.length && matrix.scenarios.length ? [pivotSeg, leadSeg] : [],
-        body: h("div", null, mxLegend, filterHost, matrixHost),
+        cls: "flat",
+        body: h("div", null, filterHost, h("div", { class: "mxbody" }, matrixHost)),
       }),
-      series.length ? card({ title: "Compare final LGD by TermStep", body: compareHost }) : null,
-      h("section", { class: "block" },
-        h("header", null, h("h2", null, "Zips")),
-        zipTable, canEdit ? h("div", { style: null }, h("div", { class: "small" }, " "), drop, uploads) : null),
-      h("section", { class: "block" },
-        h("header", null, h("h2", null, "Scenarios"),
-          canEdit ? btn("New scenario", { kind: "primary", ico: "add", onclick: newScenario }) : null),
-        scTable),
+      series.length ? card({ title: "Compare final LGD by TermStep", actions: [compareCtl],
+                             body: compareHost }) : null,
+      // zips and scenarios are two lists of the same project, read side by side until the
+      // window is too narrow to hold both
+      h("div", { class: "hubgrid" },
+        card({ title: h("span", null, "Zips ", h("span", { class: "cnt" }, project.datasets.length)),
+               note: project.datasets.length > 1 ? "Below 1100px: name frozen, detail columns scroll." : "",
+               cls: "flat", body: h("div", null, h("div", { class: "scroll" }, zipTable),
+                 canEdit ? h("div", { class: "card-b" }, drop, uploads) : null) }),
+        card({ title: h("span", null, "Scenarios ", h("span", { class: "cnt" }, scenarios.length)),
+               actions: canEdit ? [btn("New scenario", { ico: "add", onclick: newScenario })] : [],
+               cls: "flat", body: h("div", { class: "scroll" }, scTable) })),
       assistant),
   };
 }

@@ -39,6 +39,7 @@ export const blank = "–";
 export const fmt = {
   lgd: (v) => (v === null || v === undefined ? blank : (Math.abs(v) < 5e-5 ? 0 : v).toFixed(4)),
   lgd3: (v) => (v === null || v === undefined ? blank : v.toFixed(3)),
+  lgd5: (v) => (v === null || v === undefined ? blank : v.toFixed(5)),
   lgd7: (v) => (v === null || v === undefined ? blank : v.toFixed(7)),
   signed10: (v) => (v === null || v === undefined ? blank : (v < 0 ? "−" : "+") + Math.abs(v).toFixed(10)),
   signed: (v) => (v === null || v === undefined ? blank : Math.abs(v) < 5e-5 ? "0.0000" : (v > 0 ? "+" : "−") + Math.abs(v).toFixed(4)),
@@ -142,6 +143,59 @@ export function statusPill(status) {
   const ok = status === "READY";
   return h("span", { class: "pill " + (ok ? "p-ready" : "p-att") },
            icon(ok ? "check_circle" : "error", { size: 14 }), status);
+}
+
+// A panel hung off a button: the matrix filters, a row's less-used actions. One is open at a
+// time, it closes on Escape, on an outside click and on choosing something, and focus returns
+// to the button that opened it — a dialog would be too heavy for a filter.
+let openMenu = null;
+export function closeMenu() {
+  if (!openMenu) return;
+  const { panel, anchor } = openMenu;
+  openMenu = null;
+  panel.remove();
+  anchor.setAttribute("aria-expanded", "false");
+  document.removeEventListener("keydown", menuKeys, true);
+  document.removeEventListener("mousedown", menuAway, true);
+}
+function menuKeys(ev) { if (ev.key === "Escape") { const a = openMenu && openMenu.anchor; closeMenu(); a && a.focus(); } }
+function menuAway(ev) {
+  if (!openMenu) return;
+  if (!openMenu.panel.contains(ev.target) && !openMenu.anchor.contains(ev.target)) closeMenu();
+}
+
+/** Open `body` under `anchor`. Returns the panel. */
+export function menu(anchor, body, { align = "left", width = null } = {}) {
+  const was = openMenu && openMenu.anchor === anchor;
+  closeMenu();
+  if (was) return null;                       // a second click on the same button closes it
+  const panel = h("div", { class: "menu", role: "group" }, body);
+  if (width) panel.style.width = width + "px";
+  document.body.append(panel);
+  const r = anchor.getBoundingClientRect();
+  const top = r.bottom + window.scrollY + 4;
+  panel.style.top = top + "px";
+  const w = panel.offsetWidth;
+  const left = align === "right" ? r.right + window.scrollX - w : r.left + window.scrollX;
+  panel.style.left = Math.max(8, Math.min(left, window.innerWidth - w - 8)) + "px";
+  anchor.setAttribute("aria-expanded", "true");
+  openMenu = { panel, anchor };
+  document.addEventListener("keydown", menuKeys, true);
+  document.addEventListener("mousedown", menuAway, true);
+  panel.querySelector("button, a, input")?.focus();
+  return panel;
+}
+
+/** The rows of a menu: [{label, ico, onclick, href, danger}] — `null` draws a rule. */
+export function menuItems(items) {
+  return items.map((it) => {
+    if (!it) return h("hr");
+    const kids = [it.ico ? icon(it.ico, { size: 16 }) : null, it.label];
+    const act = (ev) => { closeMenu(); it.onclick && it.onclick(ev); };
+    return it.href
+      ? h("a", { class: "mi" + (it.danger ? " danger" : ""), href: it.href, title: it.title || null, onclick: act }, kids)
+      : h("button", { class: "mi" + (it.danger ? " danger" : ""), type: "button", title: it.title || null, onclick: act }, kids);
+  });
 }
 
 export function notice(kind, ...children) {
@@ -289,6 +343,10 @@ export function dataTable(columns, rows, opts = {}) {
                                   c.cls || ""].filter(Boolean).join(" ") }, text));
     }
     tbody.append(tr);
+    // a row that has something wrong with it says so on its own line, where there is room for
+    // the sentence, rather than in a cell that would have to be hovered to be read
+    const note = opts.rowNote && opts.rowNote(r);
+    if (note) tbody.append(h("tr", { class: "rownote" }, h("td", { colspan: columns.length }, note)));
   }
   return h("div", { class: "tablewrap" + (opts.plain ? " plain" : "") },
            h("table", { class: opts.cls || "" }, thead, tbody));

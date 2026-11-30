@@ -40,11 +40,16 @@ export function lineChart(host, spec) {
   const svg = s("svg", { role: "img", tabindex: "0", "aria-label": spec.title });
   const tip = h("div", { class: "tip", hidden: true });
   const legend = h("div", { class: "legend" });
-  host.append(
-    h("div", { class: "head" },
+  // `chrome: false` leaves the title to whatever card the chart sits in; `legendSide` stands the
+  // legend up beside the plot, where a long list of names reads as a list rather than a wrapped row
+  if (spec.chrome !== false) {
+    host.append(h("div", { class: "head" },
       h("div", null, h("h3", null, spec.title), spec.subtitle ? h("div", { class: "sub" }, spec.subtitle) : null),
-      spec.control ? h("div", { class: "ctl" }, spec.control) : null),
-    legend, svg, tip);
+      spec.control ? h("div", { class: "ctl" }, spec.control) : null));
+  }
+  if (spec.legendSide) host.append(h("div", { class: "cbody" }, svg, legend));
+  else host.append(legend, svg);
+  host.append(tip);
 
   const yFmtDefault = spec.yLog ? (v) => Number((v * 100).toPrecision(1)).toString() + "%" : null;
   let geo = null;          // geometry of the last draw, used by the pointer handlers
@@ -54,7 +59,8 @@ export function lineChart(host, spec) {
 
   function drawLegend() {
     clear(legend);
-    if (spec.series.length < 2) return;
+    if (spec.series.length < 2 && !spec.legendSide) return;
+    if (spec.legendTitle) legend.append(h("span", { class: "over" }, spec.legendTitle));
     for (const d of spec.series) {
       const key = h("span", { class: "key" + (d.dots ? " dot" : d.dash ? " dash" : "") });
       key.style.color = d.color;
@@ -64,6 +70,7 @@ export function lineChart(host, spec) {
         onclick: () => { hidden.has(d.name) ? hidden.delete(d.name) : hidden.add(d.name); drawLegend(); draw(); },
       }, key, d.name));
     }
+    if (spec.legendNote) legend.append(h("span", { class: "lbl" }, spec.legendNote));
   }
 
   function draw() {
@@ -257,5 +264,6 @@ export function lineChart(host, spec) {
 // Fixed colours by entity. The three tail shapes take the first three categorical slots.
 export const COLORS = {
   file: "#7b869c", exp: "#2a78d6", logn: "#1baf7a", ll: "#eb6834", final: "#14213d",
-  scenario: ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7", "#e34948"],
+  // deliberately none of exp/logn/ll above: a line's colour says which scenario, never which shape
+  scenario: ["#0b188f", "#7b2fa8", "#e37b2b", "#00848e", "#b5176b", "#5c7a00", "#7a4a1e", "#c62828"],
 };

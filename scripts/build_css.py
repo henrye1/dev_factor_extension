@@ -13,10 +13,14 @@ indicator, toasts, uploads, charts.
 """
 from pathlib import Path
 
-PROTO = Path(r"C:\Users\CHARLE~1.AZU\AppData\Local\Temp\claude\C--Code-2026-dev-factor-extension\ae42e286-cc30-44a8-a316-c005e46fb7d7\scratchpad\proto.css")
-OUT = Path(r"C:\Code\2026\dev_factor_extension\hazard_ext\web\static\app.css")
+ROOT = Path(__file__).resolve().parent.parent
+PROTO = ROOT / "design-brief" / "lgd-tail-prototype.html"
+OUT = ROOT / "hazard_ext" / "web" / "static" / "app.css"
 
-proto = PROTO.read_text(encoding="utf-8")
+# The prototype's stylesheet is the one <style> block in its head. Read it from the copy kept
+# in the repo, so a later design drop is picked up by re-running this and nothing else.
+html = PROTO.read_text(encoding="utf-8")
+proto = html[html.index("<style>") + len("<style>"):html.index("</style>")].strip()
 
 # drop the rules that only exist to drive the prototype's own page switcher and dialog shim
 DROP_PREFIXES = ("[data-page]", "body:not(.att)", "body.att", "#dlgWrap", "#proto", "#toast",
@@ -148,6 +152,70 @@ label { display: block; font-size: 12px; color: #4a4a55; font-weight: 600; margi
 .lbl label { margin: 0; }
 .row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
 .row > .field { flex: 1; min-width: 160px; }
+
+/* project hub ------------------------------------------------------------ */
+/* the one row that says what the matrix is showing, and what its marks mean */
+.showbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
+           padding: 8px 15px; border-bottom: 1px solid #f2f2f2; font-size: 12px; }
+.showbar .mxlegend { margin-left: auto; margin: 0 0 0 auto; padding: 0; border: 0; }
+.showbar .lbl { margin: 0; }
+.pill.chipbtn { text-transform: none; letter-spacing: 0; font-weight: 600; cursor: pointer;
+                font-family: inherit; height: 22px; }
+.pill.chipbtn:hover { border-color: #0b188f; }
+.mxbody { padding: 12px 15px; }
+.cell.on { border-color: #0b188f; box-shadow: 0 0 0 2px #0b188f; }
+.cell .l1 .v { min-width: 0; }
+.cell.att .l1 { text-decoration: none; }
+.cell.att .l1 .v { text-decoration: underline dotted #b07d00 1.5px; text-underline-offset: 3px; }
+.cell .l2 { justify-content: space-between; }
+.cell .l2 .tag { margin-left: 0; }
+.mx th .mut { font-weight: 500; }
+.mxside .box .bd .pair { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.mxside .box .bd .pair .r { text-align: right; }
+.mxside .cap { font-size: 12px; color: #4a4a55; font-weight: 600; }
+.mxside .lgd { font-size: 24px; }
+.mxside .chg { font-size: 20px; font-weight: 700; }
+.mxside .stat { display: flex; gap: 6px; align-items: center; }
+.mxside .box .bd .btn { justify-content: center; }
+
+/* a panel hung off a button: matrix filters, a row's less-used actions */
+.menu { position: absolute; z-index: 60; background: #fff; border: 1px solid #b6badd;
+        border-radius: 6px; box-shadow: 0 8px 24px #0b188f29; padding: 4px; min-width: 160px; }
+.menu .mlist { max-height: 320px; overflow: auto; }
+.menu .mi { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 8px;
+            border: 0; background: none; font: inherit; font-size: 13px; color: #020205;
+            text-align: left; cursor: pointer; border-radius: 4px; text-decoration: none; }
+.menu .mi:hover, .menu .mi:focus-visible { background: #f4f5fa; }
+.menu .mi.danger { color: #d20101; }
+.menu .mi input { width: 14px; height: 14px; flex: none; margin: 0; }
+.menu hr { border: 0; border-top: 1px solid #f2f2f2; margin: 4px 0; }
+.menu .mfoot { display: flex; gap: 10px; padding: 6px 8px 2px; border-top: 1px solid #f2f2f2; }
+.menu .mfoot button { font-size: 12px; text-transform: uppercase; letter-spacing: .03em;
+                      font-weight: 700; color: #0b188f; }
+
+/* zips and scenarios, read side by side until the window is too narrow for both */
+.hubgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(560px, 1fr)); gap: 20px; }
+.card-h .cnt { font-weight: 500; color: #707070; }
+.card-h .acts .acts { display: contents; }
+.card-h select { width: auto; min-width: 150px; height: 30px; padding: 0 8px; }
+.rowacts { display: flex; gap: 4px; justify-content: flex-end; }
+tr.rownote td { background: #fff8f8; color: #d20101; font-size: 12px; text-align: left; }
+tr.rownote td svg { vertical-align: -3px; }
+.res .warn { color: #856404; background: none; border: 0; }
+.res .bad { color: #d20101; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.drop .grow { flex: 1; min-width: 0; }
+.drop > svg { color: #0b188f; flex: none; }
+.drop .link { color: #0b188f; text-decoration: underline; }
+.drop .lbl { margin: 2px 0 0; font-weight: 500; color: #707070; }
+
+/* a chart whose legend stands beside the plot rather than above it */
+.chart .cbody { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 20px;
+                align-items: start; }
+.chart .cbody .legend { flex-direction: column; align-items: flex-start; gap: 8px; font-size: 13px; }
+.chart .cbody .legend button { text-align: left; }
+.chart .cbody .legend .lbl { font-weight: 500; color: #707070; margin: 0; display: block; }
+@media (max-width: 900px) { .chart .cbody { grid-template-columns: minmax(0, 1fr); } }
 
 /* projects list: the name carries the row, its description sits under it in small grey */
 .page.narrow { max-width: 1100px; width: 100%; margin: 0 auto; }
@@ -343,7 +411,7 @@ dialog .foot { display: flex; gap: 8px; justify-content: flex-end; padding: 12px
 .block > header .actions { margin-left: auto; }
 .block > :not(header) { margin: 15px; }
 .block > .tablewrap { margin: 0; }
-button:not(.btn):not(.ib):not(.help):not(.cell):not(.link):not(.seg-chip):not(.seg button):not(.tabs button):not(.legend button):not(.scope):not(.topbar button) {
+button:not(.btn):not(.ib):not(.help):not(.cell):not(.link):not(.seg-chip):not(.seg button):not(.tabs button):not(.legend button):not(.scope):not(.topbar button):not(.pill):not(.mi):not(.mfoot button) {
   height: 34px; padding: 0 14px; border-radius: 0; font: inherit; font-size: 13px; font-weight: 700;
   text-transform: uppercase; letter-spacing: .03em; display: inline-flex; align-items: center;
   gap: 6px; cursor: pointer; background: #fff; color: #0b188f; border: 1px solid #b6badd;
