@@ -251,7 +251,7 @@ export function dataTable(columns, rows, opts = {}) {
   const thead = h("thead");
   if (opts.groups) {
     thead.append(h("tr", null, opts.groups.map((g) =>
-      h("th", { class: "grp" + (g.label ? "" : " blank"), colspan: g.span }, g.label || ""))));
+      h("th", { class: "colgrp" + (g.label ? "" : " blank"), colspan: g.span }, g.label || ""))));
   }
   thead.append(h("tr", null, columns.map((c) =>
     h("th", { class: [c.num === false ? "l" : "num", c.fz ? "fz" : "", c.g ? "g" : ""].filter(Boolean).join(" ") },

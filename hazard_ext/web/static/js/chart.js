@@ -44,7 +44,7 @@ export function lineChart(host, spec) {
     h("div", { class: "head" },
       h("div", null, h("h3", null, spec.title), spec.subtitle ? h("div", { class: "sub" }, spec.subtitle) : null),
       spec.control ? h("div", { class: "ctl" }, spec.control) : null),
-    svg, legend, tip);
+    legend, svg, tip);
 
   const yFmtDefault = spec.yLog ? (v) => Number((v * 100).toPrecision(1)).toString() + "%" : null;
   let geo = null;          // geometry of the last draw, used by the pointer handlers
@@ -68,8 +68,8 @@ export function lineChart(host, spec) {
 
   function draw() {
     clear(svg);
-    const W = Math.max(320, svg.clientWidth || host.clientWidth - 30 || 600);
-    const H = 300;
+    const W = Math.max(280, svg.clientWidth || host.clientWidth - 30 || 600);
+    const H = { full: 300, half: 210, spark: 128 }[spec.size || "full"];
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
     const vis = visible();
     const labelEnds = vis.length <= 4 && vis.length >= 2 && W >= 560;
@@ -124,6 +124,16 @@ export function lineChart(host, spec) {
     svg.append(s("line", { class: "axisline", x1: m.l, x2: m.l + pw, y1: m.t + ph, y2: m.t + ph }));
     if (spec.xLabel) svg.append(s("text", { x: m.l + pw / 2, y: H - 3, "text-anchor": "middle" }, spec.xLabel));
 
+    for (const band of spec.bands || []) {
+      const a = Math.max(m.l, sx(band.from)), b = Math.min(m.l + pw, sx(band.to));
+      if (!(b > a)) continue;
+      svg.append(s("rect", { x: a, y: m.t, width: b - a, height: ph,
+                             fill: "#0b188f", opacity: "0.06" }));
+      if (band.label) {
+        svg.append(s("text", { x: (a + b) / 2, y: m.t + ph - 5, "text-anchor": "middle",
+                               "font-size": "10" }, band.label));
+      }
+    }
     for (const ref of spec.refs || []) {
       if (ref.x === null || ref.x === undefined || ref.x < x0 || ref.x > x1) continue;
       const x = sx(ref.x);

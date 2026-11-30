@@ -7,7 +7,6 @@ import { lgdRail } from "./rail.js";
 import { lineChart, COLORS } from "./chart.js";
 import { FIELDS, fieldSet, fieldText, paramForm } from "./params.js";
 import { helpButton } from "./help.js";
-import { compareBlock } from "./compare.js";
 import { assistantEnabled, assistantPanel } from "./assistant.js";
 
 const SHAPES = [
@@ -331,14 +330,24 @@ export async function zipView(pid, did, sid, ctx) {
   // charts stop at the last TermStep that has data; the tables keep every row
   const ts = R.ts, T = L.ts;
   const pts = (xs, ys) => xs.map((x, i) => [x, ys[i]]);
-  const cA = h("div", { class: "ch" }), cB = h("div", { class: "ch" }), cC = h("div", { class: "ch" });
-  const cD = h("div", { class: "ch" }), cE = h("div", { class: "ch" }), cF = h("div");
+  const cB = h("div", { class: "ch" }), cC = h("div", { class: "ch" });
+  const cD = h("div", { class: "ch" }), cE = h("div", { class: "ch" });
+  // Three readings, sized by how much of the argument each one carries: the recovery curve is
+  // what the tail is actually fitted to and gets the room; the final LGD against the other
+  // scenarios is the comparison; change and balance factor are diagnostics, and a diagnostic
+  // that is a near-flat line only needs enough height to show that it is flat.
+  const tsPick = segmented([[1, "1"], [12, "12"], [24, "24"], ["other", "Other…"]], 1, (v) => {
+    if (v === "other") { tsInput.hidden = false; tsInput.focus(); return; }
+    tsInput.hidden = true;
+    tsInput.value = v;
+    drawCurve(v);
+  }, "TermStep shown");
   const working = card({
     title: "The working",
     note: "Recovery curve first; it is what the tail is fitted to.",
     body: h("div", { class: "charts" },
-      h("div", { class: "stack" }, cE, cA),
-      h("div", { class: "stack" }, cC, cB, cD)),
+      h("div", { class: "stack" }, cE),
+      h("div", { class: "stack" }, cC, h("div", { class: "sparks" }, cB, cD))),
   });
   const APPLIED = "#4a3aa7";
   let applied = { available: false };
@@ -346,66 +355,52 @@ export async function zipView(pid, did, sid, ctx) {
     try { applied = await api.get(`/projects/${pid}/results/${sid}/${did}/applied`); } catch (err) { reportError(err); }
     const appliedLgd = applied.available
       ? [{ name: `Client applied (${applied.label}), implied LGD`, color: APPLIED, dash: true, pts: pts(applied.ts, applied.lgd) }] : [];
-    lineChart(cA, {
-      title: "LGD by TermStep: original against each tail shape",
-      subtitle: "The gap to the dashed line is what truncation of the triangle was costing.",
-      xLabel: "TermStep",
-      series: [
-        { name: ORIG, color: COLORS.file, dash: true, pts: pts(ts, R.lgd_orig) },
-        { name: "Exponential", color: COLORS.exp, pts: pts(ts, R.lgd_exp) },
-        { name: "Log-normal", color: COLORS.logn, pts: pts(ts, R.lgd_logn) },
-        { name: "Log-logistic", color: COLORS.ll, pts: pts(ts, R.lgd_ll) },
-        ...(applied.available ? [{ name: `Client applied (${applied.label}), implied LGD`, color: APPLIED, dash: true,
-          pts: pts(ts, applied.lgd.slice(0, ts.length)) }] : []),
-      ],
-    });
+    const worstTs = R.change.indexOf(Math.min(...R.change));
     lineChart(cB, {
-      title: `Change vs original by TermStep (${cfg.shape_label.toLowerCase()})`,
-      subtitle: "Selected LGD less the original LGD rebuilt from the observed buckets alone.",
-      xLabel: "TermStep",
-      series: [{ name: "Change", color: selShape.color, pts: pts(ts, R.change) }],
-    });
-    lineChart(cC, {
-      title: `LGD to TermStep ${cfg.target_ts}`,
-      subtitle: `Each TermStep's own row to TermStep ${cfg.n_obs}, then TermStep 1's cash curve rolled forward.`,
-      xLabel: "TermStep",
-      refs: [{ x: cfg.n_obs, label: "Last observed" }],
-      series: [
-        { name: "Own row", color: COLORS.file, dash: true, pts: pts(T, L.lgd_own) },
-        { name: "Derived from TermStep 1", color: selShape.color, pts: pts(T, L.lgd_derived) },
-        { name: "Final", color: COLORS.final, width: 2.5, pts: pts(T, L.lgd_final) },
-        ...appliedLgd,
-      ],
+      title: "Change by TermStep",
+      subtitle: `bp, zero at top \u00b7 lowest ${fmt.bp(Math.min(...R.change))} at TS ${ts[worstTs]}`,
+      xLabel: "TermStep", size: "spark",
+      series: [{ name: "Change", color: selShape.color, pts: pts(ts, R.change.map((v) => v * 10000)) }],
     });
     lineChart(cD, {
-      title: "Balance factor by TermStep",
-      subtitle: "The share of TermStep 1's balance still outstanding, from its cash curve. The derived rows divide by it.",
-      xLabel: "TermStep",
+      title: "Balance factor",
+      subtitle: `TermStep 1 curve \u00b7 ${fmt.lgd(cfg.balance_factor_target)} at target ${cfg.target_ts}`,
+      xLabel: "TermStep", size: "spark",
       series: [{ name: "Balance factor", color: COLORS.final, pts: pts(T, L.balance_factor) }],
     });
     drawCurve(1);
     drawCompare();
   };
 
-  const tsInput = h("input", { type: "number", min: 1, max: pay.n, value: 1, "aria-label": "TermStep" });
+  const tsInput = h("input", { type: "number", min: 1, max: pay.n, value: 1,
+                               "aria-label": "TermStep", hidden: true });
   let curveToken = 0;
   async function drawCurve(t) {
     const token = ++curveToken;
     try {
       const c = await api.get(`/projects/${pid}/results/${sid}/${did}/curve?ts=${t}`);
       if (token !== curveToken) return;
+      // A log plot that runs to MaxBucket is mostly empty: the fitted tail is under a
+      // millionth of a percent long before then. Stop where the selected shape does.
+      const sel = c[cfg.shape] || [];
+      let last = sel.length - 1;
+      while (last > 0 && !(sel[last] > 1e-9)) last -= 1;
+      const keep = Math.min(sel.length, Math.max(last + 2, (c.last_cred - c.ts + 1) * 3));
+      const cut = (a) => a.slice(0, keep);
       lineChart(cE, {
-        title: `RecoveryPct by month at TermStep ${c.ts}`,
-        subtitle: "Log scale. Observed months are kept to the last credible bucket; each shape continues from there.",
-        xLabel: "Month since default", yLog: true,
-        control: [h("span", null, "TermStep"), tsInput],
-        refs: [{ x: c.last_cred, label: "Last credible" }],
+        title: `RecoveryPct by month \u00b7 TermStep ${c.ts}`,
+        subtitle: "Log scale. Observed to the last credible bucket, then the fitted tail, scaled to the anchor window.",
+        xLabel: "Bucket (month after default)", yLog: true,
+        control: [h("span", { class: "mut small" }, "TermStep"), tsPick, tsInput],
+        bands: [{ from: Math.max(c.ts, c.last_cred - prm.window + 1), to: c.last_cred,
+                  label: `anchor ${Math.max(c.ts, c.last_cred - prm.window + 1)}\u2013${c.last_cred}` }],
+        refs: [{ x: c.last_cred, label: `Last credible ${c.last_cred}` }],
         series: [
-          { name: "Observed", color: COLORS.final, dots: true, pts: pts(c.bucket, c.observed) },
-          { name: "Exponential", color: COLORS.exp, pts: pts(c.bucket, c.exp) },
-          { name: "Log-normal", color: COLORS.logn, pts: pts(c.bucket, c.logn) },
-          { name: "Log-logistic", color: COLORS.ll, pts: pts(c.bucket, c.ll) },
-          ...(c.applied ? [{ name: `Client applied (${c.applied_label})`, color: APPLIED, dash: true, pts: pts(c.bucket, c.applied) }] : []),
+          { name: "Observed", color: COLORS.final, dots: true, pts: pts(cut(c.bucket), cut(c.observed)) },
+          { name: "Exponential", color: COLORS.exp, pts: pts(cut(c.bucket), cut(c.exp)) },
+          { name: "Log-normal", color: COLORS.logn, pts: pts(cut(c.bucket), cut(c.logn)) },
+          { name: "Log-logistic", color: COLORS.ll, pts: pts(cut(c.bucket), cut(c.ll)) },
+          ...(c.applied ? [{ name: `Client applied (${c.applied_label})`, color: APPLIED, dash: true, pts: pts(cut(c.bucket), cut(c.applied)) }] : []),
         ],
       });
     } catch (err) { reportError(err); }
@@ -417,16 +412,25 @@ export async function zipView(pid, did, sid, ctx) {
   });
 
   async function drawCompare() {
-    // One cohort across scenarios, or this scenario across cohorts: the same switch as the project page.
+    // This zip under every scenario that has been run: the comparison an analyst makes next,
+    // in place of a second chart of the same curve.
     try {
       const series = await api.get(`/projects/${pid}/series`);
-      clear(cF).className = "";
-      const block = compareBlock({
-        pid, datasets: project.datasets, scenarios: matrix.scenarios, series,
-        view: { axis: "dataset", datasetId: did, scenarioId: sid },
+      const mine = series.filter((x) => x.dataset_id === did);
+      const name = (s) => (matrix.scenarios.find((x) => x.id === s) || {}).name || `Scenario ${s}`;
+      lineChart(cC, {
+        title: "Final LGD by TermStep \u00b7 this zip, all scenarios",
+        subtitle: `Own rows to TermStep ${cfg.n_obs}, derived after.`,
+        xLabel: "TermStep", size: "half",
+        refs: [{ x: cfg.n_obs, label: "derived \u2192" }],
+        series: mine.map((x, i) => ({
+          name: name(x.scenario_id),
+          color: x.scenario_id === sid ? COLORS.final : COLORS.scenario[(i + 1) % COLORS.scenario.length],
+          width: x.scenario_id === sid ? 2.5 : 1.4,
+          dash: x.scenario_id !== sid && x.stale,
+          pts: pts(x.ts, x.lgd_final),
+        })),
       });
-      cF.append(block.node);
-      block.draw();
     } catch (err) { reportError(err); }
   }
 
@@ -435,34 +439,79 @@ export async function zipView(pid, did, sid, ctx) {
   const lgdCol = (label, key) => ({ label, key, num: true, fmt: fmt.lgd, cls: key === sel ? "sel" : "" });
   const six = (v) => (v === null || v === undefined ? blank : v.toPrecision(6));
   // the Results sheet, column for column
-  const resultsTable = () => dataTable([
-    { label: "TermStep", key: "ts", num: true },
-    { label: "Exposure at default (R)", key: "exposure", num: true, fmt: fmt.money },
-    { label: "Last observed bucket", key: "last_obs", num: true },
-    { label: "Last credible bucket", key: "last_cred", num: true },
-    { label: "Anchor window starts", key: "win_start", num: true },
-    { label: "Observed PV to last credible", key: "obs_pv", num: true, fmt: fmt.lgd },
-    { label: "Original LGD before floor", key: "lgd_orig_unfloored", num: true, fmt: fmt.lgd },
-    { label: ORIG, key: "lgd_orig", num: true, fmt: fmt.lgd },
-    { label: "Observed recoveries in window", key: "win_sum", num: true, fmt: six },
-    { label: "Level exponential", key: "level_exp", num: true, fmt: six },
-    { label: "Level log-normal", key: "level_logn", num: true, fmt: six },
-    { label: "Level log-logistic", key: "level_ll", num: true, fmt: six },
-    lgdCol("LGD exponential", "lgd_exp"), lgdCol("LGD log-normal", "lgd_logn"), lgdCol("LGD log-logistic", "lgd_ll"),
-    { label: "LGD selected", key: "lgd_selected", num: true, fmt: fmt.lgd, cls: "sel" },
-    { label: "Change vs original", key: "change", num: true, fmt: fmt.lgd },
-    { label: "Months added by the tail", key: "months_added", num: true },
-  ], columnsToRows(R));
+  // Eighteen columns, six of which are the same quantity under a different shape. Grouped
+  // headings say so, the TermStep column stays put while the rest scrolls, the shapes you are
+  // not using can be switched off, and the middle of a sixty-row table is folded away.
+  let shown = new Set(SHAPES.map((s) => s.shape));
+  const resultsHost = h("div");
+  const shapeToggles = h("div", { class: "toggles" },
+    h("span", { class: "mut small" }, "Shapes shown"),
+    ...SHAPES.map((s) => {
+      const b = h("button", { type: "button", class: "seg-chip", "aria-pressed": "true" },
+                  swatch(s.color), s.name);
+      b.addEventListener("click", () => {
+        if (shown.has(s.shape) && shown.size === 1) return;     // never leave none showing
+        shown.has(s.shape) ? shown.delete(s.shape) : shown.add(s.shape);
+        b.setAttribute("aria-pressed", String(shown.has(s.shape)));
+        paintResults();
+      });
+      return b;
+    }),
+    h("span", { class: "mut small" }, "TermStep column stays frozen while scrolling."));
+
+  const paintResults = () => {
+    const per = (prefix, f) => SHAPES.filter((s) => shown.has(s.shape))
+      .map((s, i) => ({ label: `${prefix} ${s.name.toLowerCase()}`, key: `${prefix.toLowerCase()}_${s.shape}`,
+                        fmt: f, g: i === 0, cls: s.shape === cfg.shape ? "sel" : "" }));
+    const levels = per("Level", six);
+    const lgds = per("LGD", fmt.lgd);
+    const cols = [
+      { label: "TermStep", key: "ts", fz: true },
+      { label: "Exposure at default (R)", key: "exposure", fmt: fmt.money, g: true },
+      { label: "Last observed bucket", key: "last_obs" },
+      { label: "Last credible bucket", key: "last_cred" },
+      { label: "Anchor window starts", key: "win_start" },
+      { label: "Observed recoveries in window", key: "win_sum", fmt: six },
+      { label: "Observed PV to last credible", key: "obs_pv", fmt: fmt.lgd, g: true },
+      { label: "Original LGD before floor", key: "lgd_orig_unfloored", fmt: fmt.lgd },
+      { label: "Original (risk suite, rebuilt)", key: "lgd_orig", fmt: fmt.lgd },
+      ...levels,
+      ...lgds,
+      { label: "LGD selected", key: "lgd_selected", fmt: fmt.lgd, cls: "sel", g: true },
+      { label: "Change vs original", key: "change", fmt: fmt.bp },
+      { label: "Months added", key: "months_added" },
+    ];
+    const groups = [
+      { label: "", span: 1 },
+      { label: "Exposure and window", span: 5 },
+      { label: "Original", span: 3 },
+      { label: "Level by shape", span: levels.length },
+      { label: "LGD by shape", span: lgds.length },
+      { label: "Selected", span: 3 },
+    ].filter((g) => g.span > 0);
+    clear(resultsHost).append(dataTable(cols, columnsToRows(R), {
+      groups,
+      elide: { head: 14, tail: 2,
+               label: (a, b, n) => `TermSteps ${a}\u2013${b} \u00b7 ${n} rows` },
+    }));
+  };
+  const resultsTable = () => {
+    paintResults();
+    return h("div", null, h("div", { class: "card-b tbar" }, shapeToggles), resultsHost);
+  };
   // the LGD_Target sheet
   const lgdTable = () => dataTable([
-    { label: "TermStep", key: "ts", num: true },
+    { label: "TermStep", key: "ts", fz: true },
     { label: "Balance factor (TermStep 1 curve)", key: "balance_factor", num: true, fmt: fmt.lgd },
     { label: "Own-row LGD (Results)", key: "lgd_own", num: true, fmt: fmt.lgd },
     { label: "Derived LGD (TermStep 1 rolled forward)", key: "lgd_derived", num: true, fmt: fmt.lgd },
     { label: "LGD FINAL", key: "lgd_final", num: true, fmt: fmt.lgd, cls: "sel" },
     { label: "Source", key: "source" },
     { label: "Own row less derived", key: "own_less_derived", num: true, fmt: fmt.lgd },
-  ], columnsToRows(L), { rowClass: (r) => (r.source === "Derived" ? "derived" : "") });
+  ], columnsToRows(L), {
+    rowClass: (r) => (r.source === "Derived" ? "derived" : ""),
+    elide: { head: 16, tail: 3, label: (a, b, n) => `TermSteps ${a}\u2013${b} \u00b7 ${n} rows` },
+  });
   // the Fit sheet: TermStep 1's points and their weights
   const fitTable = () => dataTable([
     { label: "Bucket b", key: "b", num: true },
