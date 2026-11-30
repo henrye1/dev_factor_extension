@@ -12,6 +12,19 @@ const LANE_H = 26;      // vertical step between stacked labels
 const MIN_GAP = 26;     // % of the axis two marks must differ by before they are stacked
                         // (a label is name + LGD + change, ~150px on a ~700px axis)
 
+/** Round tick values — 1, 2, 2.5 or 5 times a power of ten — so the axis reads in whole steps
+ *  rather than in whatever the data happened to be. */
+function ticksFor(a, b, target = 5) {
+  const raw = (b - a) / target;
+  const mag = Math.pow(10, Math.floor(Math.log10(Math.abs(raw) || 1)));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw) || mag * 10;
+  const out = [];
+  for (let t = Math.ceil(a / step) * step; t <= b + step * 1e-9; t += step) {
+    out.push(Math.abs(t) < step * 1e-6 ? 0 : t);
+  }
+  return out;
+}
+
 /**
  * marks: [{ name, lgd, color, selected }] — the original included, at change 0.
  * origin: the original LGD every change is measured against.
@@ -21,23 +34,20 @@ export function lgdRail(marks, origin) {
   const lo = Math.min(0, ...pts.map((p) => p.bp));
   const hi = Math.max(0, ...pts.map((p) => p.bp));
   const span = hi - lo || 1;
-  const pad = span * 0.12;
-  const a = lo - pad, b = hi + pad;
+  const a = lo - span * 0.16, b = hi + span * 0.08;
   const at = (bp) => ((bp - a) / (b - a)) * 100;
 
-  // ticks: the two ends and zero, which is always the original
-  const ticks = [a, (a + b) / 2, b];
   const axis = h("div", { class: "axis" }, h("div", { class: "bar" }));
-  for (const t of ticks) {
+  for (const t of ticksFor(a, b)) {
     const tk = h("div", { class: "tk" });
     tk.style.left = at(t) + "%";
-    const tl = h("div", { class: "tl" }, t === 0 ? "0 bp" : fmtBp(t));
+    const tl = h("div", { class: "tl" }, t === 0 ? "0 bp" : fmtBp(t, true));
     tl.style.left = at(t) + "%";
     axis.append(tk, tl);
   }
 
-  // Marks are laid out left to right and dropped into the first lane that is clear of the
-  // previous mark, so labels never sit on top of each other however close the values are.
+  // Marks sit on the axis; their labels drop into the first lane clear of the previous one,
+  // so no two labels collide however close the values are.
   const lanes = h("div", { class: "lanes" });
   const order = [...pts].sort((x, y) => x.bp - y.bp);
   const used = [];
@@ -46,43 +56,48 @@ export function lgdRail(marks, origin) {
     let lane = 0;
     while (used[lane] !== undefined && x - used[lane] < MIN_GAP) lane += 1;
     used[lane] = x;
-    const right = x > 62;                       // labels near the right edge read inward
+    const right = x > 72;                       // labels near the right edge read inward
     const mk = h("div", { class: "mk" + (right ? " r" : "") });
     mk.style.left = x + "%";
-    mk.style.top = 22 + lane * LANE_H + "px";
-    const dot = h("div", { class: "dot" });
+    const dot = h("div", { class: "dot" + (pnt.selected ? " on" : "") });
     dot.style.background = pnt.color;
-    // the stem reaches back up to the axis, so a mark three lanes down is still tied to its
-    // place on the scale rather than floating under it
     const stem = h("div", { class: "stem" });
-    stem.style.height = (22 + lane * LANE_H) + "px";
-    mk.append(dot, stem, h("div", { class: "lab" },
+    stem.style.height = (lane * LANE_H + 12) + "px";
+    const lab = h("div", { class: "lab" },
       h("b", null, pnt.name),
       h("span", { class: "v" }, fmt.lgd7(pnt.lgd)),
-      h("span", { class: "v" }, pnt.bp === 0 ? "—" : fmtBp(pnt.bp))));
+      h("span", { class: "v" }, pnt.bp === 0 ? "—" : fmtBp(pnt.bp)),
+      pnt.selected ? h("span", { class: "pill p-info" }, "Selected") : null);
+    lab.style.top = (lane * LANE_H + 16) + "px";
+    mk.append(dot, stem, lab);
     lanes.append(mk);
   }
+  lanes.style.height = (26 + used.length * LANE_H) + "px";
 
   // how far this window is zoomed in, against the 0–1 scale an LGD actually lives on
-  const windowBp = (b - a);
+  const windowBp = b - a;
   const zoom = Math.round(10000 / windowBp);
   const mag = h("div", { class: "mag" },
     h("span", null, "On 0–1 scale"),
     h("div", { class: "full" }, h("i", { class: "fill" }), h("i", { class: "zoom" })),
     h("span", null, "axis below spans ", h("b", null, windowBp.toFixed(1) + " bp"),
       " (×", zoom.toLocaleString("en-US"), ")"));
-  const fill = mag.querySelector(".fill");
-  const zoomMark = mag.querySelector(".zoom");
-  fill.style.width = Math.min(100, origin * 100) + "%";
-  zoomMark.style.left = Math.min(99, origin * 100) + "%";
+  mag.querySelector(".fill").style.width = Math.min(100, origin * 100) + "%";
+  mag.querySelector(".zoom").style.left = Math.min(99, origin * 100) + "%";
 
-  lanes.style.height = (28 + (used.length) * LANE_H) + "px";
   return h("div", { class: "rail" },
-    h("div", { class: "over" }, "Spread of the LGDs · basis points from original"),
-    axis, lanes, mag);
+    h("div", { class: "railhead" },
+      h("div", { class: "over" },
+        `Spread of the ${words(pts.length)} LGDs · basis points from original`),
+      mag),
+    axis, lanes);
 }
 
-function fmtBp(bp) {
-  const d = Math.abs(bp) < 10 ? 2 : 1;
+function words(n) {
+  return ["", "one", "two", "three", "four", "five", "six"][n] || String(n);
+}
+
+function fmtBp(bp, tick = false) {
+  const d = tick ? (Math.abs(bp) < 1 ? 1 : 0) : Math.abs(bp) < 10 ? 2 : 1;
   return (bp > 0 ? "+" : bp < 0 ? "−" : "") + Math.abs(bp).toFixed(d);
 }

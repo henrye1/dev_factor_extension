@@ -38,6 +38,13 @@ export const FIELDS = [
 
 const LABELS = { vintage_years: "Vintages, last N years" };
 
+// what each group of settings is deciding, in the words the help uses
+const GROUP_NOTE = {
+  Data: "Which rows and months feed the model",
+  Tail: "How the curve is fitted and anchored",
+  Horizon: "How far the tail is extended",
+};
+
 // "Vintages: last 10 years" / "Vintages: all"
 export function vintageText(params) {
   if (params.vintage_years !== null && params.vintage_years !== undefined) return `last ${params.vintage_years} years`;
@@ -143,7 +150,9 @@ function read(f, el) {
 // Full form: every field. `values()` returns the complete parameter object.
 // Override form: each field has a tick box; `values()` returns only the ticked ones.
 export function paramForm(base, ctx, { override = null, readOnly = false } = {}) {
-  const root = h("div");
+  // One card per group. Ten settings in one undifferentiated grid reads as ten unrelated
+  // knobs; in three named groups it reads as the three decisions it actually is.
+  const root = h("div", { class: "paramgroups" });
   const controls = new Map();
   const ticks = new Map();
   let group = null, grid = null;
@@ -151,7 +160,13 @@ export function paramForm(base, ctx, { override = null, readOnly = false } = {})
     if (f.group !== group) {
       group = f.group;
       grid = h("div", { class: "params" });
-      root.append(h("h3", { style: null }, group), grid, h("div", { class: "small" }, " "));
+      const n = FIELDS.filter((x) => x.group === group).length;
+      root.append(h("section", { class: "card" },
+        h("div", { class: "card-h" },
+          h("h2", null, group),
+          h("span", { class: "note" }, GROUP_NOTE[group] || ""),
+          h("span", { class: "acts note" }, `${n} field${n === 1 ? "" : "s"}`)),
+        h("div", { class: "card-b" }, grid)));
     }
     const isOverridden = override !== null && fieldSet(f, override);
     const value = f.kind === "vintage" ? (isOverridden ? override : base) : (isOverridden ? override[f.name] : base[f.name]);

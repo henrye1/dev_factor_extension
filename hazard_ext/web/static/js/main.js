@@ -183,7 +183,7 @@ async function adminView() {
     node: h("div", null,
       h("div", { class: "pagehead" },
         h("div", null, h("h1", null, "Users"), h("div", { class: "sub" }, "Accounts are created here. Project owners then add users to their projects.")),
-        h("div", { class: "actions" }, h("button", { class: "primary", type: "button", onclick: create }, "New user"))),
+        h("div", { class: "actions" }, btn("New user", { kind: "primary", ico: "person_add", onclick: create }))),
       h("section", { class: "block" }, table)),
   };
 }

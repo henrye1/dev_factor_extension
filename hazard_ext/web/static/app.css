@@ -123,7 +123,10 @@ main { max-width: 1440px; margin: 0 auto; padding: 20px 24px 60px;
 main.bare { max-width: none; padding: 0; }      /* the sign-in board fills the frame */
 main.busy { opacity: .6; }
 .page { display: flex; flex-direction: column; gap: 20px; }
-.pagehead { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.pagehead { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 16px;
+            align-items: start; }
+.pagehead > :first-child { min-width: 0; }
+.pagehead .actions { justify-self: end; align-self: start; }
 .pagehead .sub { color: var(--ink-2); margin-top: 3px; font-size: 13px; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 
@@ -323,7 +326,7 @@ dialog .foot { display: flex; gap: 8px; justify-content: flex-end; padding: 12px
 .ck .dt { color: var(--ink-2); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .summit { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); }
-.summit .num { padding: 18px 20px; border-right: 1px solid var(--rule);
+.summit .headline { padding: 18px 20px; border-right: 1px solid var(--rule);
                display: flex; flex-direction: column; gap: 12px; }
 .big { font-size: 40px; line-height: 1; font-weight: 700; letter-spacing: -.01em; }
 .big .pre { color: #a0a3b8; font-weight: 600; }   /* the digits it shares with the original */
@@ -331,20 +334,23 @@ dialog .foot { display: flex; gap: 8px; justify-content: flex-end; padding: 12px
 .delta { font-size: 26px; font-weight: 700; color: var(--ink); }
 
 /* the rail: one axis in basis points from the original, with an explicit zoom indicator */
-.rail { padding: 18px 24px 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.rail .axis { position: relative; height: 30px; margin: 0 70px 0 10px; }
-.rail .axis .bar { position: absolute; left: 0; right: 0; top: 14px; border-top: 2px solid var(--ink); }
-.rail .axis .tk { position: absolute; top: 10px; height: 10px; border-left: 1px solid var(--ink); }
-.rail .axis .tl { position: absolute; top: -6px; transform: translateX(-50%); font-size: 11px;
+.rail { padding: 16px 24px 14px; display: flex; flex-direction: column; gap: 0; min-width: 0; }
+.railhead { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
+.railhead .mag { margin-left: auto; }
+.rail .axis { position: relative; height: 26px; margin: 10px 70px 0 10px; }
+.rail .axis .bar { position: absolute; left: 0; right: 0; bottom: 0; border-top: 2px solid var(--ink); }
+.rail .axis .tk { position: absolute; bottom: 0; height: 7px; border-left: 1px solid var(--ink); }
+.rail .axis .tl { position: absolute; top: 0; transform: translateX(-50%); font-size: 11px;
                   color: var(--ink-2); white-space: nowrap; }
-.lanes { position: relative; min-height: 80px; margin: 0 70px 0 10px; }
-.mk { position: absolute; top: -22px; width: 0; }
+.lanes { position: relative; margin: 0 70px 0 10px; }
+.mk { position: absolute; top: -7px; width: 0; }
 .mk .dot { position: absolute; left: -7px; top: 0; width: 14px; height: 14px; border-radius: 50%;
            border: 2px solid #fff; box-shadow: 0 0 0 1px #0000004d; }
-.mk .stem { position: absolute; left: -1px; bottom: 14px; border-left: 1px dotted var(--ink-3); }
-.mk .lab { position: absolute; left: 8px; white-space: nowrap; font-size: 13px; line-height: 16px;
+.mk .dot.on { box-shadow: 0 0 0 1px var(--brand), 0 0 0 4px #0b188f33; }
+.mk .stem { position: absolute; left: -1px; top: 14px; border-left: 1px dotted var(--ink-3); }
+.mk .lab { position: absolute; left: 10px; white-space: nowrap; font-size: 13px; line-height: 16px;
            display: flex; gap: 8px; align-items: baseline; }
-.mk.r .lab { left: auto; right: 8px; }
+.mk.r .lab { left: auto; right: 10px; }
 .mk .lab b { font-weight: 700; }
 .mk .lab .v { color: var(--ink-2); }
 .mag { display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--ink-3); }
@@ -352,6 +358,7 @@ dialog .foot { display: flex; gap: 8px; justify-content: flex-end; padding: 12px
              border: 1px solid var(--rule); }
 .mag .fill { position: absolute; left: 0; top: 0; bottom: 0; background: #cfd2e6; }
 .mag .zoom { position: absolute; top: -4px; width: 3px; height: 14px; background: var(--brand); }
+
 
 /* inputs / fitted / diagnostics, side by side under the summit */
 .groups { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--rule-brand); }
@@ -433,7 +440,7 @@ table.mx { border-collapse: separate; border-spacing: 3px; width: 100%; table-la
 /* ------------------------------------------------------------- responsive */
 @media (max-width: 1100px) {
   .summit { grid-template-columns: minmax(0, 1fr); }
-  .summit .num { border-right: 0; border-bottom: 1px solid var(--rule); }
+  .summit .headline { border-right: 0; border-bottom: 1px solid var(--rule); }
   .groups { grid-template-columns: minmax(0, 1fr); }
   .grp { border-right: 0; border-bottom: 1px solid var(--rule); }
   .charts { grid-template-columns: minmax(0, 1fr); }
@@ -460,7 +467,7 @@ table.mx { border-collapse: separate; border-spacing: 3px; width: 100%; table-la
 .block > header + * { margin-top: 15px; }
 .block > .tablewrap { margin: 0; border: 0; border-radius: 0 0 5px 5px; }
 .block > .tabs { margin: 0; }
-button:not(.btn):not(.ib):not(.help):not(.cell):not(.link):not(.seg-chip):not(.seg button):not(.tabs button):not(.legend button):not(.scope) {
+button:not(.btn):not(.ib):not(.help):not(.cell):not(.link):not(.seg-chip):not(.seg button):not(.tabs button):not(.legend button):not(.scope):not(.topbar button) {
   height: 34px; padding: 0 14px; border-radius: 0; font-size: 13px; font-weight: 700;
   text-transform: uppercase; letter-spacing: .03em; display: inline-flex; align-items: center;
   gap: 6px; cursor: pointer; background: var(--surface); color: var(--brand);
@@ -504,3 +511,13 @@ label.chip.filter:has(input:not(:checked)) { color: var(--ink-3); text-decoratio
 .seg-chip[aria-pressed="false"] { color: var(--ink-3); background: var(--brand-wash);
                                   text-decoration: line-through; }
 th.colgrp.blank { background: var(--brand-wash); border-left: 0; }
+.summit .headline hr { border: 0; border-top: 1px solid var(--rule); margin: 4px 0 2px; }
+h1 .reg { font-weight: 500; }
+.mxlegend .nw, .mxlegend > span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.mxlegend .tag { margin-left: 0; }
+
+/* ------------------------------------------------ the scenario form groups */
+.paramgroups { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr));
+               gap: 16px; align-items: start; }
+.paramgroups .params { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+dialog .paramgroups { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }

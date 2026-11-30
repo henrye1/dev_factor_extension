@@ -2,7 +2,7 @@
 
 import { api } from "./api.js";
 import { h, clear, toast, reportError, openDialog, confirmDialog, field, fmt, dataTable,
-         structureCell, card, btn, icon, pill, segmented, notice } from "./ui.js";
+         structureCell, card, btn, iconBtn, icon, pill, segmented, notice } from "./ui.js";
 import { SHAPES, vintageText } from "./params.js";
 import { COLORS } from "./chart.js";
 import { applyFilters, compareBlock, filterBar, loadView, saveView } from "./compare.js";
@@ -193,9 +193,9 @@ export async function projectView(pid, ctx) {
   const mxLegend = h("div", { class: "mxlegend" },
     h("span", null, swatchFor("exp"), " exp"), h("span", null, swatchFor("logn"), " logn"),
     h("span", null, swatchFor("ll"), " ll"),
-    h("span", null, h("span", { class: "tag att" }, "ATTN"), " weaker number"),
-    h("span", null, h("span", { class: "tag stale" }, "STALE"), " re-run to export"),
-    h("span", null, h("span", { class: "tag ovr" }, "OVR"), " zip override"),
+    h("span", { class: "nw" }, h("span", { class: "tag att" }, "ATTN"), " weaker number"),
+    h("span", { class: "nw" }, h("span", { class: "tag stale" }, "STALE"), " re-run to export"),
+    h("span", { class: "nw" }, h("span", { class: "tag ovr" }, "OVR"), " zip override"),
     h("span", null, "\u2014 not run"));
   if (matrix.datasets.length && matrix.scenarios.length) {
     filterHost.append(filterBar(pid, matrix.datasets, matrix.scenarios, view, onFilter));
@@ -282,8 +282,8 @@ export async function projectView(pid, ctx) {
     { label: "Vintages", key: "profile", fmt: (p) => `${p.cohort_first} to ${p.cohort_last} (${p.cohort_count})` },
     { label: "Run-off structure", key: "profile", fmt: (p) => structureCell(p) },
     ...(canEdit ? [{ label: "", key: "id", fmt: (_, d) => h("div", { class: "actions" },
-        h("button", { type: "button", onclick: () => editZip(d) }, "Edit"),
-        h("button", { type: "button", class: "danger", onclick: () => deleteZip(d) }, "Delete")) }] : []),
+        iconBtn("edit", { title: "Edit this zip", onclick: () => editZip(d) }),
+        iconBtn("delete", { title: "Delete this zip", onclick: () => deleteZip(d) })) }] : []),
   ], project.datasets, { plain: true }) : h("p", { class: "empty" }, "No zips yet.");
 
   // --------------------------------------------------------------- scenarios
@@ -334,17 +334,19 @@ export async function projectView(pid, ctx) {
         if (!ran) return h("span", { class: "muted small" }, "Run the scenario first");
         const dl = (bundle, label) => (ev) => { ev.preventDefault(); api.download(ev.currentTarget.href, label).catch(reportError); };
         return h("div", { class: "actions" },
-          h("a", { class: "btn", href: `/api/projects/${pid}/export/results?scenario_id=${s.id}`, title: "One workbook: every cohort's Results and LGD-to-Target tables, parameters and checks",
-            onclick: dl("xlsx", `Building the all-cohorts workbook for ${s.name}…`) }, "Excel, all cohorts"),
-          h("a", { class: "btn", href: `/api/projects/${pid}/export/results?scenario_id=${s.id}&bundle=zip`, title: "A zip holding each cohort's values workbook",
-            onclick: dl("zip", `Building a values workbook for every cohort under ${s.name}…`) }, "Workbooks (zip)"));
+          btn("All cohorts", { ico: "download", href: `/api/projects/${pid}/export/results?scenario_id=${s.id}`,
+            title: "One workbook: every cohort's Results and LGD-to-Target tables, parameters and checks",
+            onclick: dl("xlsx", `Building the all-cohorts workbook for ${s.name}…`) }),
+          btn("Workbooks (zip)", { ico: "download", href: `/api/projects/${pid}/export/results?scenario_id=${s.id}&bundle=zip`,
+            title: "A zip holding each cohort's values workbook",
+            onclick: dl("zip", `Building a values workbook for every cohort under ${s.name}…`) }));
       } },
     ...(canEdit ? [{ label: "", key: "id", fmt: (_, s) => {
-        const run = h("button", { type: "button", class: "primary" }, "Run");
+        const run = btn("Run", { kind: "primary", ico: "play_arrow" });
         run.addEventListener("click", () => runOne(s, run));
         return h("div", { class: "actions" }, run,
-          h("button", { type: "button", onclick: () => clone(s) }, "Copy"),
-          h("button", { type: "button", class: "danger", onclick: () => delScenario(s) }, "Delete"));
+          iconBtn("save", { title: "Copy this scenario", onclick: () => clone(s) }),
+          iconBtn("delete", { title: "Delete this scenario", onclick: () => delScenario(s) }));
       } }] : []),
   ], scenarios, { plain: true }) : h("p", { class: "empty" }, "No scenarios yet. A scenario is a named set of parameters that runs against every zip.");
 
@@ -364,12 +366,20 @@ export async function projectView(pid, ctx) {
       project.legacy_results ? h("p", { class: "notice" }, "The app has been brought in line with the V1 workbook. " +
         `Results from the earlier model are out of date and need running again (${project.legacy_results} result${project.legacy_results === 1 ? "" : "s"}).`) : null,
       h("div", { class: "pagehead" },
-        h("div", null, h("h1", null, project.name), project.description ? h("div", { class: "sub" }, project.description) : null),
+        h("div", null,
+          h("div", { class: "over" }, `Project · ${project.role}`),
+          h("h1", null, project.name),
+          h("div", { class: "sub" },
+            [project.description,
+             `${matrix.datasets.length} zip${matrix.datasets.length === 1 ? "" : "s"}`,
+             `${matrix.scenarios.length} scenario${matrix.scenarios.length === 1 ? "" : "s"}`,
+             total ? `${total - outstanding} of ${total} results current` : null,
+            ].filter(Boolean).join(" · "))),
         h("div", { class: "actions" },
-          canEdit && matrix.datasets.length && matrix.scenarios.length ? runAllBtn : null,
-          matrix.cells.length ? h("a", { class: "btn", href: `/api/projects/${pid}/export/summary`,
-            onclick: (ev) => { ev.preventDefault(); api.download(ev.currentTarget.href, "Building the summary workbook: every zip and scenario. This takes up to a minute…").catch(reportError); } }, "Download summary (Excel)") : null,
-          h("a", { class: "btn", href: `#/p/${pid}/settings` }, "Members and curves"))),
+          btn("Members and curves", { kind: "ghost", ico: "group", href: `#/p/${pid}/settings` }),
+          matrix.cells.length ? btn("Summary (Excel)", { ico: "download", href: `/api/projects/${pid}/export/summary`,
+            onclick: (ev) => { ev.preventDefault(); api.download(ev.currentTarget.href, "Building the summary workbook: every zip and scenario. This takes up to a minute…").catch(reportError); } }) : null,
+          canEdit && matrix.datasets.length && matrix.scenarios.length ? runAllBtn : null)),
       card({
         title: "Exposure-weighted selected LGD",
         note: "Cell: change vs original in basis points \u00b7 LGD below \u00b7 bar = size of the change",
@@ -382,7 +392,7 @@ export async function projectView(pid, ctx) {
         zipTable, canEdit ? h("div", { style: null }, h("div", { class: "small" }, " "), drop, uploads) : null),
       h("section", { class: "block" },
         h("header", null, h("h2", null, "Scenarios"),
-          canEdit ? h("button", { type: "button", onclick: newScenario }, "New scenario") : null),
+          canEdit ? btn("New scenario", { kind: "primary", ico: "add", onclick: newScenario }) : null),
         scTable),
       assistant),
   };

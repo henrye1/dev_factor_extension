@@ -1,7 +1,7 @@
 // Project settings: details, members and the client's applied curves.
 
 import { api } from "./api.js";
-import { h, clear, toast, reportError, confirmDialog, field, dataTable } from "./ui.js";
+import { h, clear, toast, reportError, confirmDialog, field, dataTable, btn, iconBtn, card } from "./ui.js";
 import { lineChart, COLORS } from "./chart.js";
 
 export async function settingsView(pid, ctx) {
@@ -46,7 +46,7 @@ export async function settingsView(pid, ctx) {
         sel.addEventListener("change", () => setRole(m, sel.value));
         return sel;
       } },
-    ...(isOwner ? [{ label: "", key: "user_id", fmt: (_, m) => h("button", { type: "button", class: "danger", onclick: () => removeMember(m) }, "Remove") }] : []),
+    ...(isOwner ? [{ label: "", key: "user_id", fmt: (_, m) => iconBtn("person_remove", { title: "Remove this member", onclick: () => removeMember(m) }) }] : []),
   ], members, { plain: true });
 
   // ------------------------------------------------- client applied curves
@@ -73,7 +73,7 @@ export async function settingsView(pid, ctx) {
     { label: "File", key: "source_filename" },
     { label: "Months", key: "length", num: true },
     { label: "Total recovery on face", key: "total", num: true, fmt: (v) => (v * 100).toFixed(1) + "%" },
-    ...(canEdit ? [{ label: "", key: "id", fmt: (_, c) => h("button", { type: "button", class: "danger", onclick: () => removeApplied(c) }, "Remove") }] : []),
+    ...(canEdit ? [{ label: "", key: "id", fmt: (_, c) => iconBtn("delete", { title: "Remove this curve", onclick: () => removeApplied(c) }) }] : []),
   ], appliedCurves, { plain: true }) : h("p", { class: "empty" }, "No applied curves yet. They are drawn on the results charts as a dashed comparison and never change the calculation.");
   const appliedChart = h("div");
 
@@ -177,7 +177,7 @@ export async function settingsView(pid, ctx) {
   // ------------------------------------------------------- curves download
   const dlScn = h("select", null, project.scenarios.map((s) => h("option", { value: s.id }, s.name)));
   dlScn.style.width = "auto";
-  const dlLink = h("a", { class: "btn", href: "#" }, "Download LGD and recovery curves (Excel)");
+  const dlLink = btn("Download curves (Excel)", { ico: "download", href: "#" });
   const setLink = () => { dlLink.href = `/api/projects/${pid}/export/curves?scenario_id=${dlScn.value}`; };
   dlScn.addEventListener("change", setLink);
   if (project.scenarios.length) setLink();
@@ -210,7 +210,7 @@ export async function settingsView(pid, ctx) {
           h("div", { class: "row" },
             field("Upload applied curves", appliedFile, "A .csv or .xlsx: first column t = 1, 2, 3 and so on, then one column per cohort label (11, 15, 22, 23, 25, 44, ALL). A label that is already uploaded is replaced."),
             field("The monthly rates are a", basisSel, "Face value: each month's cash as a share of the balance at default. Outstanding: a share of what is still owed at the start of that month."),
-            h("button", { type: "button", onclick: uploadApplied }, "Upload applied curves"))) : null),
+            btn("Upload applied curves", { ico: "upload_file", onclick: uploadApplied }))) : null),
       comparison,
       downloads,
       h("section", { class: "block" },
@@ -218,13 +218,13 @@ export async function settingsView(pid, ctx) {
         memberTable,
         isOwner ? h("div", null, h("div", { class: "small" }, " "),
           h("div", { class: "row" }, field("Add a member by email", email, "The account must already exist. An administrator creates accounts."),
-            field("Role", role), h("button", { type: "button", class: "primary", onclick: addMember }, "Add member"))) : null),
+            field("Role", role), btn("Add member", { kind: "primary", ico: "person_add", onclick: addMember }))) : null),
       isOwner ? h("section", { class: "block" },
         h("header", null, h("h2", null, "Project details")),
         h("div", { class: "row" }, field("Name", name), field("Description", desc)),
         h("div", { class: "small" }, " "),
         h("div", { class: "actions" },
-          h("button", { type: "button", class: "primary", onclick: saveDetails }, "Save project"),
-          h("button", { type: "button", class: "danger", onclick: removeProject }, "Delete project"))) : null),
+          btn("Save project", { kind: "primary", ico: "save", onclick: saveDetails }),
+          btn("Delete project", { kind: "danger", ico: "delete", onclick: removeProject }))) : null),
   };
 }

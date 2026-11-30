@@ -104,10 +104,11 @@ export async function zipView(pid, did, sid, ctx) {
     } catch (err) { reportError(err); runBtn.disabled = false; runBtn.lastChild.textContent = "Run again"; }
   });
 
+  const rowsVal = h("b", null, fmt.int(p.rows));
   const ctxLine = h("div", { class: "ctx" },
     h("span", null, "Category ", h("b", null, dataset.category || "\u2014")),
-    h("span", null, "Rows ", h("b", null, fmt.int(p.rows))),
-    h("span", null, "Vintages ", h("b", null, `${p.cohort_count}`), ` ${p.cohort_first} to ${p.cohort_last}`),
+    h("span", null, "Event ", h("b", null, (p.event_types || ["\u2014"])[0])),
+    h("span", null, "Rows ", rowsVal),
     h("span", null, "Last bucket ", h("b", null, p.last_bucket)),
     h("span", null, "Data end ", h("b", null, p.report_month_data)),
     h("span", null, "Rate ", h("b", null, fmt.pct(p.rate_in_file)), " from debug.json"),
@@ -115,8 +116,8 @@ export async function zipView(pid, did, sid, ctx) {
   const head = h("div", { class: "pagehead" },
     h("div", null,
       h("div", { class: "over" }, "Result \u00b7 zip under scenario"),
-      h("h1", null, dataset.name, scenario ? " under " : "", scenario ? h("span", null, scenario.name) : ""),
-      ctxLine,
+      h("h1", null, dataset.name,
+        scenario ? h("span", { class: "reg" }, " under ") : "", scenario ? scenario.name : ""),
       p.structure_ok === false
         ? h("div", { class: "sub bad" }, "The run-off data cannot be used: " + p.structure_problem)
         : null),
@@ -125,7 +126,8 @@ export async function zipView(pid, did, sid, ctx) {
       scenario ? Object.assign(picker, { id: "scn", "aria-label": "Scenario" }) : null,
       scenario ? btn(canEdit ? "Edit scenario" : "View scenario",
                      { ico: "tune", href: `#/p/${pid}/scenario/${sid}` }) : null,
-      scenario && canEdit ? runBtn : null));
+      scenario && canEdit ? runBtn : null),
+    ctxLine);
   picker.style.width = "auto";
 
   const trail = [{ label: "Projects", href: "#/projects" }, { label: project.name, href: `#/p/${pid}` }, { label: dataset.name }];
@@ -221,8 +223,12 @@ export async function zipView(pid, did, sid, ctx) {
   const vintageLine = cfg.vintage_filter
     ? `Vintages from ${cfg.vintage_start} to ${cfg.vintage_last} (${cfg.cohorts_included} of ${cfg.cohorts_total}, ${Math.round(cfg.exposure_share * 100)}% of exposure)`
     : `All vintages (${cfg.vintage_first} to ${cfg.vintage_last}, ${cfg.cohorts_total} vintages)`;
-  ctxLine.append(h("span", null, "Report month ", h("b", null, cfg.report_month)),
-                 h("span", null, vintageLine));
+  rowsVal.textContent = fmt.int(cfg.rows);        // the rows the kept vintages contribute
+  ctxLine.append(h("span", null, "Vintages ", h("b", null, `${cfg.cohorts_included} of ${cfg.cohorts_total}`),
+                   `, ${cfg.vintage_start || cfg.vintage_first} on, ${Math.round(cfg.exposure_share * 100)}% of EAD`),
+                 h("span", null, "Report month ", h("b", null, cfg.report_month)),
+                 h("span", { class: "mut" }, "Run ", fmt.date(result.computed_at)));
+  void vintageLine;
 
   // ---------------------------------------------------------------- notices
   const selShape = SHAPES.find((x) => x.shape === cfg.shape) || SHAPES[0];
@@ -236,19 +242,24 @@ export async function zipView(pid, did, sid, ctx) {
   const strip = h("div", { class: "strip" },
     h("div", { class: "st" }, statusPill(cfg.status), h("span", { class: "mut small" }, "Model status")),
     ...(pay.checks || []).map((c) => h("div", { class: "ck" },
-      checkChip(c.status), h("span", { class: "nm" }, c.check), h("span", { class: "dt" }, c.detail))));
+      checkChip(c.status), h("span", { class: "nm" }, c.check),
+      h("span", { class: "dt", title: c.detail },
+        c.check === "Fit window" ? `${c.detail}, ${cfg.fit_start}\u2013${cfg.ref_cred}`
+        : c.check === "Parameters identified" && c.status === "PASS" ? "All inside their search range"
+        : c.detail))));
 
   const marks = SHAPES.map((s) => ({ name: s.name, lgd: avg[s.key], color: s.color,
                                      selected: s.shape === cfg.shape }));
   marks.push({ name: "Original", lgd: avg.lgd_orig, color: COLORS.file, selected: false });
 
   const summit = h("div", { class: "summit" },
-    h("div", { class: "num" },
+    h("div", { class: "headline" },
       h("div", { class: "over" }, "Selected LGD \u00b7 exposure-weighted"),
       lgdSplit(avg.lgd_selected, avg.lgd_orig),
       h("div", null,
         h("span", { class: "sw" }), " ",
         h("b", null, cfg.shape_label), h("span", { class: "mut" }, " selected by scenario")),
+      h("hr"),
       h("div", { class: "kv" },
         h("div", null, h("span", { class: "k" }, "Change vs original"),
           h("span", { class: "delta" }, fmt.bp(avg.change)),
