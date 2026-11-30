@@ -224,6 +224,7 @@ export function segmented(options, value, onchange, label = "") {
     } }, l));
   }
   paint();
+  wrap.setValue = (v) => { wrap.value = v; paint(); };
   return wrap;
 }
 

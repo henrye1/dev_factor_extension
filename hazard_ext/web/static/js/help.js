@@ -97,8 +97,8 @@ export const PARAM_HELP = {
     def: "Empty.",
     effect: "A higher rate discounts late recoveries harder and raises LGD. Use it only to test sensitivity; the rate in the file is the one the risk suite used.",
   },
-  vintages: {
-    title: "Vintages",
+  vintage_years: {
+    title: "Vintage years",
     what: "Which default vintages (CohortDate in runoff_triangle.csv) feed the recovery triangle: all of them, or the last N years before the report date.",
     def: "All vintages.",
     effect: "A shorter window drops old vintages: fewer vintages, less exposure and a shallower observed triangle, so more of each row is fitted tail. The run stops if the window starts after the newest vintage.",

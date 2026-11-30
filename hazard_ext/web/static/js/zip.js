@@ -5,7 +5,7 @@ import { h, clear, toast, reportError, fmt, dataTable, tabs, columnsToRows, blan
          checkChip, card, btn, iconBtn, statusPill, kvGrid, notice, lgdSplit, icon, segmented } from "./ui.js";
 import { lgdRail } from "./rail.js";
 import { lineChart, COLORS } from "./chart.js";
-import { FIELDS, fieldSet, fieldText, paramForm } from "./params.js";
+import { FIELDS, fieldSet, fieldText, formContext, paramForm } from "./params.js";
 import { helpButton } from "./help.js";
 import { assistantEnabled, assistantPanel } from "./assistant.js";
 
@@ -141,9 +141,8 @@ export async function zipView(pid, did, sid, ctx) {
   // reviewer can change an assumption and rerun without leaving the results.
   const override = sdetail.overrides[String(did)] || {};
   const effective = { ...sdetail.params, ...override };
-  const formCtx = {
-    eventTypes: [...new Set(project.datasets.flatMap((d) => d.profile.event_types || []))],
-  };
+  // the hints quote this zip's own defaults, so "blank" names a figure rather than a policy
+  const formCtx = formContext([dataset, ...project.datasets.filter((d) => d.id !== did)]);
   if (!formCtx.eventTypes.length) formCtx.eventTypes = ["Lifetime", "LifetimeSingle", "TwelveMonthSingle"];
   const editAssumptions = () => {
     const form = paramForm(sdetail.params, formCtx, { override });

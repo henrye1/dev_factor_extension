@@ -153,6 +153,23 @@ label { display: block; font-size: 12px; color: #4a4a55; font-weight: 600; margi
 .row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
 .row > .field { flex: 1; min-width: 160px; }
 
+/* scenario editor ------------------------------------------------------- */
+/* name takes a line's worth, the description the rest: they are not equal fields */
+.namerow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 20px; }
+.params .field .seg.wide { display: flex; width: 100%; }
+.params .field .seg.wide button { flex: 1; justify-content: center; gap: 5px; }
+.params .field .seg.wide button[aria-pressed="false"] .sw { opacity: 1; }
+
+/* what a save will cost, said in the line before the thing that costs it */
+.infoline { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: #4a4a55; }
+.infoline > svg { color: #0b188f; flex: none; margin-top: 1px; }
+
+/* a zip's own value stands out of the row of dots that is everything it follows */
+.overrides td:has(> .own) { background: #e2e3f2; font-weight: 700; }
+.overrides td .rowacts { align-items: center; }
+.overrides td .btn { height: 26px; padding: 0 10px; }
+.tfoot { font-size: 12px; color: #707070; }
+
 /* project hub ------------------------------------------------------------ */
 /* the one row that says what the matrix is showing, and what its marks mean */
 .showbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
