@@ -1,0 +1,59 @@
+[
+  {
+    "id": 2,
+    "name": "Exponential, last 5 years",
+    "description": "The conservative shape on a 5-year vintage window.",
+    "params": {
+      "event_type": null,
+      "rate": null,
+      "vintage_years": 5,
+      "report_date": null,
+      "min_exposure": 100000000.0,
+      "window": 12,
+      "fit_start": 24,
+      "max_bucket": 420,
+      "target_ts": 300,
+      "shape": "exp"
+    },
+    "updated_at": "2026-11-26T08:34:41.029581+00:00",
+    "overrides": {}
+  },
+  {
+    "id": 3,
+    "name": "Log-logistic, horizon 480",
+    "description": "The heaviest tail, extended to month 480, Target 360.",
+    "params": {
+      "event_type": null,
+      "rate": null,
+      "vintage_years": null,
+      "report_date": null,
+      "min_exposure": 100000000.0,
+      "window": 12,
+      "fit_start": 24,
+      "max_bucket": 480,
+      "target_ts": 360,
+      "shape": "ll"
+    },
+    "updated_at": "2026-11-26T08:34:41.153330+00:00",
+    "overrides": {}
+  },
+  {
+    "id": 1,
+    "name": "Workbook defaults (log-normal)",
+    "description": "As V1 is saved: all vintages, Target 300, MaxBucket 420.",
+    "params": {
+      "event_type": null,
+      "rate": null,
+      "vintage_years": null,
+      "report_date": null,
+      "min_exposure": 100000000.0,
+      "window": 12,
+      "fit_start": 24,
+      "max_bucket": 420,
+      "target_ts": 300,
+      "shape": "logn"
+    },
+    "updated_at": "2026-11-26T08:34:40.920469+00:00",
+    "overrides": {}
+  }
+]

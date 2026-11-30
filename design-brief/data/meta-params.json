@@ -1,0 +1,56 @@
+{
+  "defaults": {
+    "event_type": null,
+    "rate": null,
+    "vintage_years": null,
+    "report_date": null,
+    "min_exposure": 100000000.0,
+    "window": 12,
+    "fit_start": 24,
+    "max_bucket": 420,
+    "target_ts": 300,
+    "shape": "logn"
+  },
+  "fields": [
+    {
+      "name": "event_type",
+      "description": "EventType in the run-off data; blank = the first one"
+    },
+    {
+      "name": "rate",
+      "description": "Discount rate p.a.; blank = InterestRate in debug.json"
+    },
+    {
+      "name": "vintage_years",
+      "description": "Keep vintages from the last N years before the report date; blank = all vintages"
+    },
+    {
+      "name": "report_date",
+      "description": "Report month (YYYY-MM); blank = the last month in the data"
+    },
+    {
+      "name": "min_exposure",
+      "description": "Credibility cut: a bucket is credible when its exposure is at least this (R)"
+    },
+    {
+      "name": "window",
+      "description": "Anchor window: the last W credible buckets set the level of the tail"
+    },
+    {
+      "name": "fit_start",
+      "description": "First month of TermStep 1 used to fit the tail shapes"
+    },
+    {
+      "name": "max_bucket",
+      "description": "Extension horizon: recoveries are counted to this month"
+    },
+    {
+      "name": "target_ts",
+      "description": "LGD is produced for TermStep 1 to this TermStep"
+    },
+    {
+      "name": "shape",
+      "description": "Tail shape: exp = exponential, logn = log-normal, ll = log-logistic"
+    }
+  ]
+}

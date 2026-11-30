@@ -1,0 +1,70 @@
+{
+  "id": 1,
+  "name": "Nutun November 2026",
+  "description": "The slim V1 model: the ALL zip under three tail shapes.",
+  "role": "owner",
+  "datasets": [
+    {
+      "id": 1,
+      "name": "VBALL",
+      "category": "ALL",
+      "filename": "debug (ALL).zip",
+      "sha256": "580386bec8fb2d3080081e5de3d0aeafae9c8059515733feb52a6e0d52751de2",
+      "size_bytes": 7413340,
+      "profile": {
+        "category": "ALL",
+        "event_types": [
+          "Lifetime",
+          "LifetimeSingle",
+          "TwelveMonthSingle"
+        ],
+        "rows": 2556,
+        "cohort_count": 71,
+        "cohort_first": "2020-08",
+        "cohort_last": "2026-06",
+        "last_bucket": 70,
+        "report_month_data": "2026-06",
+        "rate_in_file": 0.15,
+        "opening_exposure": 36431102.68,
+        "structure_ok": true,
+        "structure_problem": ""
+      },
+      "parameters": {
+        "MaxRating": 8,
+        "AbsorbingStates": 2,
+        "DefaultsRating": 7,
+        "EadApproach": "BalanceMovement",
+        "InterestRate": 0.15,
+        "PdMinDate": "2025-07-31",
+        "PdMaxDate": "2026-06-30",
+        "LgdMinDate": "2020-07-31",
+        "LgdMaxDate": "2026-06-30",
+        "OutcomePeriod": 12
+      },
+      "generated_at": "2026-08-18T08:25:51.0436177Z",
+      "uploaded_at": "2026-11-26T08:34:40.897457+00:00"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": 2,
+      "name": "Exponential, last 5 years",
+      "description": "The conservative shape on a 5-year vintage window.",
+      "updated_at": "2026-11-26T08:34:41.029581+00:00"
+    },
+    {
+      "id": 3,
+      "name": "Log-logistic, horizon 480",
+      "description": "The heaviest tail, extended to month 480, Target 360.",
+      "updated_at": "2026-11-26T08:34:41.153330+00:00"
+    },
+    {
+      "id": 1,
+      "name": "Workbook defaults (log-normal)",
+      "description": "As V1 is saved: all vintages, Target 300, MaxBucket 420.",
+      "updated_at": "2026-11-26T08:34:40.920469+00:00"
+    }
+  ],
+  "curves": [],
+  "legacy_results": 0
+}
