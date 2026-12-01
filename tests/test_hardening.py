@@ -11,70 +11,63 @@ from fastapi.testclient import TestClient
 
 from hazard_ext.engine.core import compute
 from hazard_ext.engine.params import Params
-from hazard_ext.engine.parse import COLUMNS, ParseError, parse_zip
-from hazard_ext.export.formula_xlsx import build_formula_workbook
+from hazard_ext.engine.parse import RUNOFF_COLUMNS, ParseError, parse_zip
 from hazard_ext.export.values_xlsx import build_values_workbook
 from hazard_ext.web.config import Settings
 from hazard_ext.web.main import create_app
 
 from .conftest import load_zip
 
-HEADER = ",".join(COLUMNS)
+HEADER = ",".join(RUNOFF_COLUMNS)
 H = {"X-Requested-With": "hazard-ext"}
 
 
 def _zip(rows: list[str], debug: str | None = '{"Category1": "44"}') -> io.BytesIO:
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr("lgd_recovery.csv", HEADER + "\n" + "\n".join(rows) + "\n")
+        zf.writestr("runoff_triangle.csv", HEADER + "\n" + "\n".join(rows) + "\n")
         if debug is not None:
             zf.writestr("debug.json", debug)
     buf.seek(0)
     return buf
 
 
-GOOD = "Lifetime,1,0,100,1,100,90,0.1,1,0.98,0.098,0.098,0.902"
+GOOD = ["Lifetime,2020-01-31,0,100", "Lifetime,2020-01-31,1,90"]
 
 
 def test_minimal_valid_zip_parses():
-    data = parse_zip(_zip([GOOD]))
-    assert data.category == "44" and data.triangles("Lifetime").n == 1
+    data = parse_zip(_zip(GOOD))
+    assert data.category == "44" and data.profile()["last_bucket"] == 1
 
 
 @pytest.mark.parametrize("row,msg", [
-    ("Lifetime,5000000,0,100,1,100,90,0.1,1,0.98,0.098,0.098,0.902", "TermStep must be whole numbers"),
-    ("Lifetime,1,0,100,9999999,100,90,0.1,1,0.98,0.098,0.098,0.902", "BucketIndex must be whole numbers"),
-    ("Lifetime,0,0,100,1,100,90,0.1,1,0.98,0.098,0.098,0.902", "TermStep must be whole numbers"),
-    ("Lifetime,1.5,0,100,2,100,90,0.1,1,0.98,0.098,0.098,0.902", "TermStep must be whole numbers"),
-    ("Lifetime,1,0,,1,100,90,0.1,1,0.98,0.098,0.098,0.902", "blank or non-numeric"),
-    ("Lifetime,1,0,abc,1,100,90,0.1,1,0.98,0.098,0.098,0.902", "non-numeric"),
+    ("Lifetime,2020-01-31,9999999,100", "Bucket must be whole numbers"),
+    ("Lifetime,2020-01-31,1.5,100", "Bucket must be whole numbers"),
+    ("Lifetime,2020-01-31,-1,100", "Bucket must be whole numbers"),
+    ("Lifetime,2020-01-31,2,", "blank or non-numeric"),
+    ("Lifetime,2020-01-31,2,abc", "non-numeric"),
+    ("Lifetime,not a date,2,10", "not a date"),
+    ("Lifetime,2020-01-31,1,80", "same vintage and bucket twice"),
 ])
 def test_rows_that_would_blow_up_the_engine_are_refused(row, msg):
     with pytest.raises(ParseError, match=msg):
-        parse_zip(_zip([GOOD, row]))
+        parse_zip(_zip([*GOOD, row]))
 
 
 def test_debug_json_must_be_an_object():
     with pytest.raises(ParseError, match="JSON object"):
-        parse_zip(_zip([GOOD], debug="[1, 2]"))
+        parse_zip(_zip(GOOD, debug="[1, 2]"))
     with pytest.raises(ParseError, match="not valid JSON"):
-        parse_zip(_zip([GOOD], debug="{nope"))
-    assert parse_zip(_zip([GOOD], debug=None)).category == ""
+        parse_zip(_zip(GOOD, debug="{nope"))
+    assert parse_zip(_zip(GOOD, debug=None)).category == ""
 
 
 def test_names_that_look_like_formulas_stay_text_in_every_workbook():
     evil = '=HYPERLINK("http://example.com","x")'
-    data = load_zip("44")
-    res = compute(data, Params(method=3, target_ts=120, max_bucket=240))
-
+    res = compute(load_zip("44"), Params(target_ts=120, max_bucket=240))
     wb = openpyxl.load_workbook(io.BytesIO(build_values_workbook(res, evil, evil, evil)))
     assert wb["Charts"]["A1"].data_type == "s" and wb["Charts"]["A1"].value.startswith("=HYPERLINK")
     assert wb["Summary"]["A2"].data_type == "s"
-
-    wb = openpyxl.load_workbook(io.BytesIO(build_formula_workbook(res, data, evil, evil)))
-    assert wb["Charts"]["A1"].data_type == "s"
-    assert wb["README"]["B1"].data_type == "s"
-
 
 
 def test_oversized_upload_is_refused_before_it_is_read(tmp_path):
@@ -87,7 +80,7 @@ def test_oversized_upload_is_refused_before_it_is_read(tmp_path):
         big = ("files", ("big.zip", b"\0" * (3 * 1024 * 1024), "application/zip"))
         r = c.post(f"/api/projects/{pid}/datasets", files=[big], headers=H)
         assert r.status_code == 413 and "1 MB" in r.json()["detail"]
-        small = ("files", ("ok.zip", _zip([GOOD]).getvalue(), "application/zip"))
+        small = ("files", ("ok.zip", _zip(GOOD).getvalue(), "application/zip"))
         out = c.post(f"/api/projects/{pid}/datasets", files=[small], headers=H).json()
         assert out[0]["ok"] is True and out[0]["dataset"]["name"] == "VB44"
 

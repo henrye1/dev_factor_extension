@@ -67,20 +67,20 @@ def main(base: str) -> int:
             ids[name] = out[0]["dataset"]["id"]
 
         sid = step("create a scenario (log-normal)", lambda: check(c.post(
-            f"/api/projects/{pid}/scenarios", json={"name": "Base", "params": {"method": 3, "target_ts": 360, "max_bucket": 480}}, headers=H), 201).json()["id"])
-        step("override for one zip", lambda: check(c.put(
-            f"/api/projects/{pid}/scenarios/{sid}/overrides/{ids['22']}", json={"params": {"method": 2, "last_ts": 120}}, headers=H)))
+            f"/api/projects/{pid}/scenarios", json={"name": "Base", "params": {"shape": "logn", "target_ts": 360, "max_bucket": 480}}, headers=H), 201).json()["id"])
+        step("per-zip change for one zip", lambda: check(c.put(
+            f"/api/projects/{pid}/scenarios/{sid}/overrides/{ids['22']}", json={"params": {"shape": "ll", "window": 24}}, headers=H)))
         runs = step("run the scenario on both zips", lambda: check(c.post(
             f"/api/projects/{pid}/scenarios/{sid}/run", json={}, headers=H)).json())
         assert all(r["status"] == "ok" for r in runs), runs
 
         res = step("read the stored result", lambda: check(c.get(f"/api/projects/{pid}/results/{sid}/{ids['44']}")).json())
-        expect = compute(parse_zip(str(ROOT / "debug (44).zip")), Params(method=3, target_ts=360, max_bucket=480))
+        expect = compute(parse_zip(str(ROOT / "debug (44).zip")), Params(shape="logn", target_ts=360, max_bucket=480))
         diff = max(abs(a - b) for a, b in zip(res["payload"]["lgd_ts"]["lgd_final"], expect.lgd_ts["lgd_final"]))
         assert diff < 1e-12, diff
         print(f"ok   stored LGD equals the engine run directly (max difference {diff:.1e})")
         r22 = check(c.get(f"/api/projects/{pid}/results/{sid}/{ids['22']}")).json()
-        assert r22["effective_params"]["method"] == 2 and r22["effective_params"]["last_ts"] == 120
+        assert r22["effective_params"]["shape"] == "ll" and r22["effective_params"]["window"] == 24
 
         step("matrix", lambda: check(c.get(f"/api/projects/{pid}/matrix")))
         step("chart data", lambda: check(c.get(f"/api/projects/{pid}/results/{sid}/{ids['44']}/curve?ts=48")))
@@ -88,20 +88,19 @@ def main(base: str) -> int:
         step("CSV export", lambda: check(c.get(base_url + "?kind=csv&table=lgd_ts")))
         v = step("Excel values export", lambda: check(c.get(base_url + "?kind=values")))
         assert "Results" in openpyxl.load_workbook(io.BytesIO(v.content), read_only=True).sheetnames
-        f = step("Excel formula export", lambda: check(c.get(base_url + "?kind=formula")))
-        assert "Raw_Debug" in openpyxl.load_workbook(io.BytesIO(f.content), read_only=True).sheetnames
+        assert c.get(base_url + "?kind=formula").status_code == 422       # the formula version is the workbook itself
         step("summary workbook", lambda: check(c.get(f"/api/projects/{pid}/export/summary")))
 
         sid2 = step("create a scenario on the last 10 years of vintages", lambda: check(c.post(
-            f"/api/projects/{pid}/scenarios", json={"name": "Ten years", "params": {"method": 3, "target_ts": 360, "max_bucket": 480,
+            f"/api/projects/{pid}/scenarios", json={"name": "Ten years", "params": {"shape": "logn", "target_ts": 360, "max_bucket": 480,
                                                                                    "vintage_years": 10}}, headers=H), 201).json()["id"])
         runs = step("run it on both zips", lambda: check(c.post(f"/api/projects/{pid}/scenarios/{sid2}/run", json={}, headers=H)).json())
         assert all(r["status"] == "ok" for r in runs), runs
         r22 = check(c.get(f"/api/projects/{pid}/results/{sid2}/{ids['22']}")).json()
         assert r22["payload"]["config"]["vintage_filter"] is True, r22["payload"]["config"]
         print(f"     VB22: {r22['payload']['config']['cohorts_included']} of {r22['payload']['config']['cohorts_total']} cohorts "
-              f"from {r22['payload']['config']['vintage_start_effective']}, LGD {r22['summary']['lgd_selected']:.4f}")
-        step("formula export with the vintage filter", lambda: check(c.get(f"/api/projects/{pid}/results/{sid2}/{ids['22']}/export?kind=formula")))
+              f"from {r22['payload']['config']['vintage_start']}, LGD {r22['summary']['lgd_selected']:.4f}")
+        step("values export with the vintage filter", lambda: check(c.get(f"/api/projects/{pid}/results/{sid2}/{ids['22']}/export?kind=values")))
 
         s = check(c.get(f"/api/projects/{pid}/scenarios/{sid}")).json()
         step("edit the scenario (marks results out of date)", lambda: check(c.put(

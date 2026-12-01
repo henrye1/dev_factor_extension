@@ -1,20 +1,17 @@
-"""Weighted non-linear least-squares fit of the three tail shapes (Levenberg–Marquardt).
+"""Fit of the three tail shapes to TermStep 1: the workbook's LM_FIT, line for line.
 
-The client's curve fit minimises the weighted squared error on the recovery scale, with each
-month weighted by its month number so that later months count more, and solves it with the
-Levenberg–Marquardt algorithm. This module does the same for the challenger's tail shapes:
+    minimise  Σ_b  w_b · (c · s(b; θ) − R_b)²,   w_b = b ÷ mean(b),
 
-    minimise  Σ_b  w_b · (c · s(b; θ) − R_b)²,   w_b = b,
+over the months b of TermStep 1 from FitStart to its last credible bucket with RecoveryPct > 0.
+The level c is solved in closed form at every trial point, c = Σ w r s ÷ Σ w s², so the search
+is over the shape parameters only, and the fit quality is A²/B with A = Σ w r s, B = Σ w s².
 
-over the points of the regression window (the reference row from FitStart to its last
-credible bucket, RecoveryPct > 0). ``c`` is the level of the curve and is discarded: the engine
-re-levels every TermStep row on its own anchor window. Only the shape parameters θ are kept:
-λ (exponential), γ (power law), or μ and σ (log-normal). A parameter given as an override is
-held fixed and the others are solved around it.
-
-Pure numpy, deterministic, no starting-value input: the fit starts from the log-linear
-least-squares estimate (the hand-built workbooks' SLOPE fit) when that exists and from a
-generic point otherwise.
+Parameters are searched on a transformed scale inside fixed bounds, so nothing can overflow:
+    exponential   ln λ ∈ [ln 0.0001, ln 2]
+    log-normal    μ ∈ [−5, 15],          ln σ ∈ [ln 0.05, ln 8]
+    log-logistic  ln α ∈ [0, ln 3000],   ln β ∈ [0, ln 20]
+A coarse grid picks the start (61 points, or 21 × 21), then 60 Levenberg–Marquardt steps with a
+forward-difference Jacobian. A parameter that ends on a bound is reported as not identified.
 """
 from __future__ import annotations
 
@@ -22,163 +19,120 @@ import math
 
 import numpy as np
 
-MAX_ITER = 500
-TOL = 1e-13
+BOX = {"exp": [(math.log(1e-4), math.log(2.0))],
+       "logn": [(-5.0, 15.0), (math.log(0.05), math.log(8.0))],
+       "ll": [(0.0, math.log(3000.0)), (0.0, math.log(20.0))]}
+G1, G2, ITER = 61, 21, 60
 
 
-def _model(shape: str, b: np.ndarray, theta: np.ndarray):
-    """Shape value s(b; θ) and its derivatives with respect to each element of θ (c excluded)."""
-    if shape == "exp":
-        lam = theta[0]
-        s = np.exp(-lam * b)
-        return s, [-b * s]
-    if shape == "power":
-        gam = theta[0]
-        s = b ** (-gam)
-        return s, [-np.log(b) * s]
-    mu, sigma = theta
-    lb = np.log(b)
-    z = (lb - mu) / sigma
-    s = np.exp(-0.5 * z * z) / b
-    return s, [s * (lb - mu) / (sigma * sigma), s * (lb - mu) ** 2 / sigma ** 3]
-
-
-# Generous bounds that stop a fit wandering into a degenerate region (a log-normal with σ in the
-# thousands is the shape 1/b, which the data cannot distinguish from any other huge σ).
-BOUNDS = {"exp": [(-10.0, 10.0)], "power": [(-50.0, 50.0)], "logn": [(-20.0, 30.0), (0.02, 10.0)]}
-
-
-def _valid(shape: str, theta: np.ndarray) -> bool:
-    if not np.all(np.isfinite(theta)):
-        return False
-    return all(lo <= t <= hi for t, (lo, hi) in zip(theta, BOUNDS[shape]))
-
-
-def generic_starts(shape: str, b: np.ndarray) -> list[list[float]]:
-    """A small deterministic grid of starting points covering the plausible shapes."""
-    if shape == "exp":
-        return [[0.005], [0.02], [0.05], [0.1], [0.2]]
-    if shape == "power":
-        return [[0.5], [1.0], [2.0], [3.0], [5.0]]
-    lb = np.log(np.asarray(b, dtype=float))
-    mus = [float(np.quantile(lb, q)) for q in (0.1, 0.5, 0.9)] + [float(lb.max()) + 1.0]
-    return [[m, s] for m in mus for s in (0.3, 0.6, 1.0, 1.6)]
-
-
-def lm_fit_multi(shape: str, b: np.ndarray, r: np.ndarray, starts, fixed) -> dict:
-    """Run lm_fit from several starting points and keep the best converged solution (lowest
-    weighted squared error). Deterministic: the same starts give the same answer."""
-    fixed = np.asarray(fixed, dtype=bool)
-    best = None
-    for st in starts:
-        st = np.array(st, dtype=float)
-        if not _valid(shape, st):
-            continue
-        out = lm_fit(shape, b, r, st, fixed)
-        if out["problem"]:
-            if best is None:
-                best = out
-            continue
-        if best is None or best["problem"] or out["wsse"] < best["wsse"] * (1 - 1e-12):
-            best = out
-    if best is None:
-        best = {"theta": np.full(len(fixed), np.nan), "c": float("nan"), "wsse": float("nan"),
-                "iterations": 0, "converged": False, "problem": "bad_start"}
-    return best
-
-
-def lm_fit(shape: str, b: np.ndarray, r: np.ndarray, start: np.ndarray, fixed: np.ndarray) -> dict:
-    """Fit c · s(b; θ) to r by weighted Levenberg–Marquardt, weights w = b.
-
-    start: initial θ (λ | γ | [μ, σ]); fixed: boolean mask of θ entries held at their start value.
-    Returns {"theta", "c", "wsse", "iterations", "converged", "problem"}. On failure theta is nan.
-    """
+def shape_values(shape: str, b: np.ndarray, t1: float, t2: float = 0.0) -> np.ndarray:
+    """s(b) on the transformed parameters (t1, t2)."""
     b = np.asarray(b, dtype=float)
-    r = np.asarray(r, dtype=float)
-    theta = np.array(start, dtype=float)
-    fixed = np.asarray(fixed, dtype=bool)
-    free = ~fixed
-    out = {"theta": np.full(theta.shape, np.nan), "c": float("nan"), "wsse": float("nan"),
-           "iterations": 0, "converged": False, "problem": ""}
-    k = int(free.sum()) + 1                     # c plus the free shape parameters
-    if b.size < k:
-        out["problem"] = "too_few_points"
-        return out
-    if not _valid(shape, theta):
-        out["problem"] = "bad_start"
-        return out
-    w = b / b.mean()                            # weight ∝ bucket number, scaled to mean 1
+    with np.errstate(over="ignore", under="ignore"):
+        if shape == "exp":
+            return np.exp(-math.exp(t1) * b)
+        if shape == "logn":
+            z = np.log(b) - t1
+            return np.exp(-(z * z) / (2.0 * math.exp(2.0 * t2))) / b
+        x = b / math.exp(t1)
+        be = math.exp(t2)
+        return x ** (be - 1.0) / (1.0 + x ** be) ** 2
 
-    def level(s):
-        den = float((w * s * s).sum())
-        return float((w * s * r).sum() / den) if den > 0 else float("nan")
 
-    def cost(th):
-        s, _ = _model(shape, b, th)
-        if not np.all(np.isfinite(s)):
-            return float("inf"), float("nan"), s
-        c = level(s)
-        if not math.isfinite(c):
-            return float("inf"), c, s
-        e = c * s - r
-        return float((w * e * e).sum()), c, s
+def natural(shape: str, theta) -> tuple[float, float]:
+    """(λ, 0), (μ, σ) or (α, β) from the transformed parameters."""
+    if shape == "exp":
+        return math.exp(theta[0]), 0.0
+    if shape == "logn":
+        return float(theta[0]), math.exp(theta[1])
+    return math.exp(theta[0]), math.exp(theta[1])
 
-    f, c, s = cost(theta)
-    if not math.isfinite(f):
-        out["problem"] = "bad_start"
-        return out
-    damping = 1e-3
-    it = 0
-    for it in range(1, MAX_ITER + 1):
-        s, ds = _model(shape, b, theta)
-        cols = [s] + [c * d for d, fr in zip(ds, free) if fr]
-        J = np.column_stack(cols)                      # ∂(c·s)/∂[c, θ_free]
-        e = c * s - r
-        JtW = J.T * w
-        H = JtW @ J
-        g = JtW @ e
-        step_taken = False
-        for _ in range(60):
-            A = H + damping * np.diag(np.diag(H))
-            try:
-                delta = np.linalg.solve(A, -g)
-            except np.linalg.LinAlgError:
-                damping *= 10.0
-                continue
-            trial = theta.copy()
-            trial[free] = theta[free] + delta[1:]
-            if not _valid(shape, trial):
-                damping *= 10.0
-                continue
-            f_trial, c_trial, _ = cost(trial)        # c re-solved exactly at the trial point
-            if f_trial < f:
-                rel = (f - f_trial) / max(f, 1e-300)
-                theta, f, c = trial, f_trial, c_trial
-                damping = max(damping / 3.0, 1e-15)
-                step_taken = True
-                if rel < TOL or float(np.abs(delta[1:]).max()) < 1e-12 * (1.0 + float(np.abs(theta[free]).max(initial=0.0))):
-                    out["converged"] = True
-                break
-            damping *= 4.0
-        if not step_taken:
-            out["converged"] = True                 # no improving step exists: at a minimum
-            break
-        if out["converged"]:
-            break
-    out.update({"theta": theta, "c": c, "wsse": f, "iterations": it})
-    if not out["converged"]:
-        out["problem"] = "no_convergence"
-        out["theta"] = np.full(theta.shape, np.nan)
+
+def _sums(shape, b, r, w, t1, t2):
+    s = shape_values(shape, b, t1, t2)
+    return float((w * r * s).sum()), float((w * s * s).sum()), s
+
+
+def _score(shape, b, r, w, t1, t2) -> float:
+    a, bs, _ = _sums(shape, b, r, w, t1, t2)
+    return a * a / bs if bs > 0 else 0.0
+
+
+def _start(shape, b, r, w) -> list[float]:
+    box = BOX[shape]
+    if len(box) == 1:
+        grid = [box[0][0] + (box[0][1] - box[0][0]) * i / (G1 - 1) for i in range(G1)]
+        scores = [_score(shape, b, r, w, p, 0.0) for p in grid]
+        return [grid[int(np.argmax(scores))], 0.0]
+    best, out = -1.0, [0.0, 0.0]
+    for i in range(G2):                                   # rows: second parameter
+        q = box[1][0] + (box[1][1] - box[1][0]) * i / (G2 - 1)
+        for j in range(G2):                               # columns: first parameter
+            p = box[0][0] + (box[0][1] - box[0][0]) * j / (G2 - 1)
+            sc = _score(shape, b, r, w, p, q)
+            if sc > best:
+                best, out = sc, [p, q]
     return out
 
 
-def weighted_sse(shape: str, b: np.ndarray, r: np.ndarray, theta) -> float:
-    """The weighted squared error of the best-levelled shape, for comparing fits."""
-    b = np.asarray(b, dtype=float)
-    r = np.asarray(r, dtype=float)
-    w = b / b.mean()
-    s, _ = _model(shape, b, np.asarray(theta, dtype=float))
-    den = float((w * s * s).sum())
-    c = float((w * s * r).sum() / den)
-    e = c * s - r
-    return float((w * e * e).sum())
+def fit_shape(shape: str, b, r, w) -> dict:
+    """Fit one shape. Returns theta (transformed), the natural parameters, WSSE, points and the
+    names of any parameter that ended on its bound."""
+    b, r, w = (np.asarray(x, dtype=float) for x in (b, r, w))
+    box = BOX[shape]
+    k = len(box)                                          # 1 parameter for the exponential, else 2
+    th = _start(shape, b, r, w)                           # always two entries; the second is unused when k = 1
+    lam = 1e-3
+    for _ in range(ITER):
+        a0, b0, s0 = _sums(shape, b, r, w, th[0], th[1])
+        c0, q0 = (a0 / b0, a0 * a0 / b0) if b0 != 0 else (0.0, 0.0)
+        e0 = c0 * s0 - r                                  # residual
+        h = [1e-6 * (abs(th[p]) + 1e-3) for p in range(k)]
+        ds = []                                           # change in fitted value per parameter
+        for p in range(k):
+            tp = list(th)
+            tp[p] += h[p]
+            a1, b1, s1 = _sums(shape, b, r, w, tp[0], tp[1])
+            ds.append((a1 / b1 if b1 != 0 else 0.0) * s1 - c0 * s0)
+        j11 = float((w * ds[0] * ds[0]).sum()) / (h[0] * h[0])
+        g1 = float((w * ds[0] * e0).sum()) / h[0]
+        if k == 1:
+            d = [-g1 / (j11 * (1 + lam)) if j11 > 0 else 0.0]
+        else:
+            j22 = float((w * ds[1] * ds[1]).sum()) / (h[1] * h[1])
+            j12 = float((w * ds[0] * ds[1]).sum()) / (h[0] * h[1])
+            g2 = float((w * ds[1] * e0).sum()) / h[1]
+            a11, a22 = j11 * (1 + lam), j22 * (1 + lam)
+            det = a11 * a22 - j12 * j12
+            d = [(-g1 * a22 + g2 * j12) / det, (-g2 * a11 + g1 * j12) / det] if det > 0 else [0.0, 0.0]
+            # a parameter on its bound whose step points outward is held; the other takes a 1-D step
+            out1 = (th[0] <= box[0][0] and d[0] < 0) or (th[0] >= box[0][1] and d[0] > 0)
+            out2 = (th[1] <= box[1][0] and d[1] < 0) or (th[1] >= box[1][1] and d[1] > 0)
+            if out1 and out2:
+                d = [0.0, 0.0]
+            elif out1:
+                d = [0.0, -g2 / a22 if a22 != 0 else 0.0]
+            elif out2:
+                d = [-g1 / a11 if a11 != 0 else 0.0, 0.0]
+        trial = list(th)
+        for p in range(k):
+            trial[p] = min(max(th[p] + d[p], box[p][0]), box[p][1])
+        if _score(shape, b, r, w, trial[0], trial[1]) > q0:
+            th, lam = trial, max(lam / 10, 1e-15)
+        else:
+            lam = min(lam * 10, 1e15)
+    p1, p2 = natural(shape, th)
+    return {"theta": th, "p1": p1, "p2": p2, "points": int(b.size),
+            "wsse": float((w * r * r).sum()) - _score(shape, b, r, w, th[0], th[1]),
+            "on_bound": _on_bound(shape, p1, p2)}
+
+
+def _on_bound(shape: str, p1: float, p2: float) -> list[str]:
+    """Parameters at the edge of their search range, tested as the workbook's BoundNote does."""
+    def at(x, *edges):
+        return any(abs(x - e) < 1e-9 for e in edges)
+    if shape == "exp":
+        return ["λ"] if at(math.log(p1), math.log(1e-4), math.log(2.0)) else []
+    if shape == "logn":
+        return (["μ"] if at(p1, -5.0, 15.0) else []) + (["σ"] if at(p2, 0.05, 8.0) else [])
+    return (["α"] if at(p1, 1.0, 3000.0) else []) + (["β"] if at(p2, 1.0, 20.0) else [])

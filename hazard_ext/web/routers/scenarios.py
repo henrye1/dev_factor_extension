@@ -333,13 +333,12 @@ def compare_curves(sid: int, did: int, request: Request, ts: int = 1, basis: str
     mb = cur["bucket"][-1]
     face = {
         "observed": np.array([np.nan if v is None else v for v in cur["observed"]], dtype=float),
-        "exp": np.array(cur["exp"], dtype=float), "power": np.array(cur["power"], dtype=float),
-        "logn": np.array([np.nan if v is None else v for v in cur["logn"]], dtype=float),
+        **{k: np.array([np.nan if v is None else v for v in cur[k]], dtype=float) for k in ("exp", "logn", "ll")},
         "applied": rate_at(c_face, ts, mb)[1] if row is not None else None,
     }
     shown = {k: (to_outstanding(v) if basis == "outstanding" else v) for k, v in face.items() if v is not None}
     cfg = r.payload["config"]
-    sel = {1: "exp", 2: "power", 3: "logn"}[int(cfg["method"])]
+    sel = cfg["shape"]
     # cumulative recovery on the face basis at a few horizons, our selected tail against the client's curve
     marks = [m for m in (12, 24, 36, 48, 60, 120, 180, 240, 300, 360, 480) if m <= mb - ts + 1]
     if marks and marks[-1] != mb - ts + 1:
@@ -360,7 +359,7 @@ def compare_curves(sid: int, did: int, request: Request, ts: int = 1, basis: str
         "ts": ts, "basis": basis, "bucket": cur["bucket"], "last_cred": cur["last_cred"], "selected": sel,
         "series": {k: [None if not np.isfinite(x) else float(x) for x in v] for k, v in shown.items()},
         "applied_label": row.label if row is not None else None, "applied_basis": row.basis if row is not None else None,
-        "method_label": cfg["method_label"], "vintages": cfg.get("vintage_start_effective"), "cumulative": table,
+        "shape_label": cfg["shape_label"], "vintages": cfg.get("vintage_start"), "cumulative": table,
         "curve_params": curve_parameters(res, ts),
     }
 

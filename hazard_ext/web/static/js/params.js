@@ -1,147 +1,140 @@
 // The scenario parameter form. Used in full for a scenario and, with a tick box per field,
 // for a zip's override.
 
-import { h } from "./ui.js";
+import { h, clear, segmented } from "./ui.js";
 import { helpButton } from "./help.js";
+import { COLORS } from "./chart.js";
 
-export const METHODS = { 1: "1 – Exponential", 2: "2 – Power law", 3: "3 – Log-normal" };
-export const SOLVERS = { lm: "Levenberg–Marquardt, weighted by bucket (as the client)", ols: "Log-linear least squares (hand-built workbooks)" };
+export const SHAPES = { exp: "Exponential", logn: "Log-normal", ll: "Log-logistic" };
+const SHAPE_COLOR = { exp: COLORS.exp, logn: COLORS.logn, ll: COLORS.ll };
 
-// kind: int | float | select | text | month | vintage ; blank: the field may be left empty
-// A "vintage" field is one control that writes two parameters (vintage_years, vintage_start).
+// kind: int | float | money | select | shape | text | month ; blank: the field may be left empty
+// The names are the workbook's, so a figure on screen can be tied back to the cell it came from;
+// the hint underneath is the sentence that would otherwise have to be remembered.
 export const FIELDS = [
-  { group: "Horizon", name: "target_ts", label: "Target TermStep", kind: "int",
-    hint: "The LGD table runs from TermStep 1 to this." },
-  { group: "Horizon", name: "max_bucket", label: "MaxBucket", kind: "int",
-    hint: "Buckets are extended to this index. Usually Target + the valuation horizon." },
-  { group: "Horizon", name: "horizon2", label: "Valuation horizon (months)", kind: "int",
-    hint: "LGD is also shown within this many months of each TermStep." },
-  { group: "Horizon", name: "horizon", label: "Short horizon (months)", kind: "int",
-    hint: "The 12-month basis." },
+  { group: "Data", name: "event_type", label: "EventType", kind: "select", blank: true,
+    options: (ctx) => [["", `(first) ${ctx.eventTypes[0] || "Lifetime"}`], ...ctx.eventTypes.map((e) => [e, e])],
+    def: "the first in the data",
+    hint: "Blank = the first EventType in the run-off data." },
+  { group: "Data", name: "rate", label: "Rate", kind: "float", blank: true,
+    placeholder: (ctx) => `blank → ${ctx.rateDefault}`,
+    def: "blank",
+    brief: "Discount rate p.a. Blank = the InterestRate in the zip’s debug.json.",
+    hint: (ctx) => `Discount rate p.a. Blank = InterestRate in debug.json (${ctx.rateDefault} for ${ctx.rateFrom}).` },
+  { group: "Data", name: "vintage_years", label: "Vintage years", kind: "int", blank: true,
+    def: "all", placeholder: () => "blank → all",
+    hint: "Keep vintages from the last N years before the report date. Blank = all." },
+  { group: "Data", name: "report_date", label: "Report month", kind: "month", blank: true,
+    placeholder: (ctx) => `blank → ${ctx.monthDefault}`,
+    def: "blank",
+    brief: "YYYY-MM. Blank = the last month in the zip’s data.",
+    hint: (ctx) => `YYYY-MM. Blank = the last month in the data (${ctx.monthDefault}).` },
 
-  { group: "Tail", name: "method", label: "Method", kind: "select",
-    options: () => Object.entries(METHODS).map(([v, l]) => [Number(v), l]),
-    hint: "The shape used for the selected LGD. All three are always computed." },
-  { group: "Tail", name: "fit_solver", label: "Fit solver (how λ, γ, μ, σ are fitted)", kind: "select",
-    options: () => Object.entries(SOLVERS),
-    hint: "Levenberg–Marquardt, weighted by bucket, matches the client's curve fit. Log-linear least squares reproduces the hand-built workbooks." },
-  { group: "Tail", name: "min_exposure_mode", label: "MinExposure basis", kind: "select",
-    options: () => [["abs", "Rand amount"], ["pct", "% of TermStep 1 opening exposure"]],
-    hint: "How the credibility cut below is stated." },
-  { group: "Tail", name: "min_exposure", label: "MinExposure (credibility cut)", kind: "float",
-    hint: "Buckets with less exposure are replaced by the fitted tail." },
-  { group: "Tail", name: "window", label: "Window W (buckets)", kind: "int",
+  { group: "Tail", name: "min_exposure", label: "MinExposure (R)", kind: "money", def: "100,000,000",
+    hint: "Credibility cut: a bucket is credible when its exposure is at least this." },
+  { group: "Tail", name: "window", label: "Anchor window", kind: "int", def: "12",
     hint: "The last W credible buckets set the level of the tail." },
-  { group: "Tail", name: "floor", label: "Hazard floor (per bucket)", kind: "float",
-    hint: "Minimum RecoveryPct on the extended tail." },
+  { group: "Tail", name: "fit_start", label: "FitStart", kind: "int", def: "24",
+    hint: "First month of TermStep 1 used to fit the tail shapes." },
+  { group: "Tail", name: "shape", label: "Tail shape", kind: "shape", def: "logn",
+    hint: "Exponential, log-normal or log-logistic. All three are fitted; this one is selected." },
 
-  { group: "Decay fit", name: "ref_ts", label: "Reference TermStep for the fit", kind: "int",
-    hint: "The row whose tail is fitted. 1 is the longest." },
-  { group: "Decay fit", name: "fit_start", label: "FitStart bucket", kind: "int",
-    hint: "Start of the regression window. Skips the early hump." },
-  { group: "Decay fit", name: "lambda_override", label: "λ override", kind: "float", blank: true,
-    hint: "Leave empty to use the fitted value." },
-  { group: "Decay fit", name: "gamma_override", label: "γ override", kind: "float", blank: true,
-    hint: "Leave empty to use the fitted value." },
-  { group: "Decay fit", name: "mu_override", label: "Log-normal μ override", kind: "float", blank: true,
-    hint: "Location on ln b. Leave empty to use the fitted value." },
-  { group: "Decay fit", name: "sigma_override", label: "Log-normal σ override", kind: "float", blank: true,
-    hint: "Spread on ln b, above 0. Leave empty to use the fitted value." },
-
-  { group: "Derived LGD", name: "base_ts", label: "Base TermStep", kind: "int",
-    hint: "The row rolled forward for TermSteps beyond LastTS." },
-  { group: "Derived LGD", name: "last_ts", label: "LastTS (last own row used)", kind: "int", blank: true,
-    hint: "Leave empty for the last observed TermStep. Lower it to derive thin late rows." },
-
-  { group: "Data", name: "vintages", label: "Vintages", kind: "vintage", blank: true,
-    params: ["vintage_years", "vintage_start"],
-    hint: "Which default vintages feed the triangle: all of them, the last N years ending with the report date, or vintages from a month. Needs the zip's runoff data." },
-  { group: "Data", name: "report_date", label: "Report date (YYYY-MM)", kind: "month", blank: true,
-    hint: "The month 'last N years' counts back from. Leave empty for the last month in each zip's runoff data (the risk suite's LgdMaxDate)." },
-  { group: "Data", name: "event_type", label: "EventType", kind: "select",
-    options: (ctx) => ctx.eventTypes.map((e) => [e, e]),
-    hint: "Which block of lgd_recovery is used." },
-  { group: "Data", name: "rate", label: "Discount rate p.a.", kind: "float", blank: true,
-    hint: "As a fraction, for example 0.1771. Leave empty to use the rate implied by each file." },
+  { group: "Horizon", name: "max_bucket", label: "MaxBucket", kind: "int", def: "420",
+    hint: "Extension horizon: recoveries are counted to this month." },
+  { group: "Horizon", name: "target_ts", label: "TargetTS", kind: "int", def: "300",
+    hint: "LGD is produced for TermStep 1 to this TermStep." },
 ];
 
-const LABELS = { vintage_years: "Vintages, last N years", vintage_start: "Vintages from" };
+const LABELS = { vintage_years: "Vintage years" };
 
-// "Vintages: last 10 years" / "Vintages: from 2016-08" / "Vintages: all"
+// what each group of settings is deciding, in the words the help uses
+const GROUP_NOTE = {
+  Data: "Which rows and months feed the model",
+  Tail: "How the curve is fitted and anchored",
+  Horizon: "How far the tail is extended",
+};
+
+/** Defaults a field's placeholder and hint quote back, so the form can say what blank means. */
+export function formContext(datasets) {
+  const first = datasets[0] || {};
+  const pf = first.profile || {};
+  return {
+    eventTypes: [...new Set(datasets.flatMap((d) => (d.profile || {}).event_types || []))],
+    rateDefault: pf.rate_in_file === null || pf.rate_in_file === undefined ? "the rate in the file" : String(pf.rate_in_file),
+    rateFrom: first.name || "the zip",
+    monthDefault: pf.report_month_data || "the last month",
+  };
+}
+
+const text = (v, ctx) => (typeof v === "function" ? v(ctx) : v);
+
+// "last 10 years" / "all"
 export function vintageText(params) {
   if (params.vintage_years !== null && params.vintage_years !== undefined) return `last ${params.vintage_years} years`;
-  if (params.vintage_start) return `from ${params.vintage_start}`;
   return "all";
 }
 
 export function describe(name, value) {
   const f = FIELDS.find((x) => x.name === name);
   const label = f ? f.label : LABELS[name] || name;
-  let text = value === null || value === "" ? "empty" : String(value);
-  if (typeof value === "number" && Math.abs(value) >= 1000) text = value.toLocaleString("en-US");
-  if (name === "method") text = METHODS[value] || text;
-  if (name === "fit_solver") text = SOLVERS[value] || text;
-  if (name === "min_exposure_mode") text = value === "pct" ? "% of opening" : "Rand";
-  return `${label}: ${text}`;
+  let out = value === null || value === "" || value === undefined ? "empty" : String(value);
+  if (typeof value === "number" && Math.abs(value) >= 1000) out = value.toLocaleString("en-US");
+  if (name === "shape") out = SHAPES[value] || out;
+  return `${label}: ${out}`;
 }
 
-// The text for one form field given a full parameter object (handles the compound vintage field).
+/** The text for one form field given a full parameter object. */
 export function fieldText(f, params) {
-  if (f.kind === "vintage") return `${f.label}: ${vintageText(params)}`;
   return describe(f.name, params[f.name]);
 }
 
-// Whether a parameter object (an override) sets a field.
+/** Whether a parameter object (an override) sets a field. */
 export function fieldSet(f, params) {
-  const keys = f.params || [f.name];
-  return keys.some((k) => Object.prototype.hasOwnProperty.call(params, k));
+  return Object.prototype.hasOwnProperty.call(params, f.name);
+}
+
+/** What one field's value reads as in a table of overrides: "R50.0m", "18", "Log-normal". */
+export function valueText(f, value) {
+  if (value === null || value === undefined || value === "") return null;
+  if (f.kind === "shape") return SHAPES[value] || String(value);
+  if (f.kind === "money") {
+    const v = Number(value);
+    if (Math.abs(v) >= 1e9) return "R" + (v / 1e9).toFixed(1) + "bn";
+    if (Math.abs(v) >= 1e6) return "R" + (v / 1e6).toFixed(1) + "m";
+    return "R" + v.toLocaleString("en-US");
+  }
+  return String(value);
 }
 
 function setDisabled(el, flag) {
   el.disabled = flag;
-  for (const c of el.querySelectorAll ? el.querySelectorAll("select,input") : []) c.disabled = flag;
+  for (const c of el.querySelectorAll ? el.querySelectorAll("select,input,button") : []) c.disabled = flag;
 }
 
-function vintageControl(value) {
-  const mode = h("select", null,
-    h("option", { value: "all" }, "All vintages"),
-    h("option", { value: "years" }, "Last N years to the report date"),
-    h("option", { value: "date" }, "From a month"));
-  const years = h("input", { type: "number", step: "1", min: "1", max: "50", placeholder: "years", "aria-label": "Number of years" });
-  const start = h("input", { type: "month", "aria-label": "First vintage month" });
-  const show = () => {
-    years.hidden = mode.value !== "years";
-    start.hidden = mode.value !== "date";
-  };
-  mode.addEventListener("change", show);
-  const wrap = h("div", { class: "vintage" }, mode, years, start);
-  wrap.set = (p) => {
-    if (p.vintage_years !== null && p.vintage_years !== undefined) { mode.value = "years"; years.value = String(p.vintage_years); start.value = ""; }
-    else if (p.vintage_start) { mode.value = "date"; start.value = p.vintage_start; years.value = ""; }
-    else { mode.value = "all"; years.value = ""; start.value = ""; }
-    show();
-  };
-  wrap.read = () => {
-    if (mode.value === "years") {
-      const n = Number(years.value);
-      if (!Number.isInteger(n) || n < 1 || n > 50) throw new Error("Vintages: the number of years must be a whole number from 1 to 50");
-      return { vintage_years: n, vintage_start: null };
-    }
-    if (mode.value === "date") {
-      if (!/^\d{4}-\d{2}$/.test(start.value)) throw new Error("Vintages: choose the first month to include");
-      return { vintage_years: null, vintage_start: start.value };
-    }
-    return { vintage_years: null, vintage_start: null };
-  };
-  wrap.set(value || {});
-  return wrap;
+/** The three shapes as one control, each in its own colour: the colour is how the shape is
+ *  read everywhere else on the page, so it belongs on the control that chooses it. */
+function shapeControl(value, onInput) {
+  const opts = Object.entries(SHAPES).map(([k, label]) => [k, h("span", null, swatch(k), " ", label)]);
+  const seg = segmented(opts, value || "exp", () => onInput && onInput(), "Tail shape");
+  seg.classList.add("wide");
+  return seg;
 }
 
-function control(f, value, ctx) {
-  if (f.kind === "vintage") return vintageControl(value);
-  if (f.kind === "month") {
-    return h("input", { type: "month", value: value === null || value === undefined ? "" : String(value),
-                        placeholder: f.blank ? "empty" : "" });
+function swatch(shape) {
+  const e = h("span", { class: "sw" });
+  e.style.background = SHAPE_COLOR[shape] || COLORS.file;
+  return e;
+}
+
+function control(f, value, ctx, onInput) {
+  const ph = f.placeholder ? text(f.placeholder, ctx) : f.blank ? "empty" : "";
+  if (f.kind === "shape") return shapeControl(value, onInput);
+  if (f.kind === "month" || f.kind === "money") {
+    // both want thousands separators or a YYYY-MM the browser will not reformat, so neither
+    // can be type=number or type=month
+    const v = value === null || value === undefined ? ""
+      : f.kind === "money" ? Number(value).toLocaleString("en-US") : String(value);
+    return h("input", { type: "text", value: v, placeholder: ph, inputmode: f.kind === "money" ? "numeric" : "text" });
   }
   if (f.kind === "select") {
     const sel = h("select");
@@ -154,13 +147,13 @@ function control(f, value, ctx) {
   return h("input", {
     type: "number", step: f.kind === "int" ? "1" : "any",
     value: value === null || value === undefined ? "" : String(value),
-    placeholder: f.blank ? "empty" : "",
+    placeholder: ph,
   });
 }
 
 function read(f, el) {
-  if (f.kind === "vintage") return el.read();
-  const raw = el.value.trim();
+  if (f.kind === "shape") return el.value;
+  const raw = String(el.value).trim();
   if (raw === "") {
     if (f.blank) return null;
     throw new Error(`${f.label} cannot be empty`);
@@ -168,6 +161,11 @@ function read(f, el) {
   if (f.kind === "month") {
     if (!/^\d{4}-\d{2}$/.test(raw)) throw new Error(`${f.label} must be a month written as YYYY-MM`);
     return raw;
+  }
+  if (f.kind === "money") {
+    const n = Number(raw.replace(/[, ]/g, ""));
+    if (!Number.isFinite(n)) throw new Error(`${f.label} must be an amount`);
+    return n;
   }
   if (f.kind === "int") {
     const n = Number(raw);
@@ -179,14 +177,15 @@ function read(f, el) {
     if (!Number.isFinite(n)) throw new Error(`${f.label} must be a number`);
     return n;
   }
-  if (f.name === "method") return Number(raw);
   return raw;
 }
 
 // Full form: every field. `values()` returns the complete parameter object.
 // Override form: each field has a tick box; `values()` returns only the ticked ones.
 export function paramForm(base, ctx, { override = null, readOnly = false } = {}) {
-  const root = h("div");
+  // One card per group. Ten settings in one undifferentiated grid reads as ten unrelated
+  // knobs; in three named groups it reads as the three decisions it actually is.
+  const root = h("div", { class: "paramgroups" });
   const controls = new Map();
   const ticks = new Map();
   let group = null, grid = null;
@@ -194,35 +193,39 @@ export function paramForm(base, ctx, { override = null, readOnly = false } = {})
     if (f.group !== group) {
       group = f.group;
       grid = h("div", { class: "params" });
-      root.append(h("h3", { style: null }, group), grid, h("div", { class: "small" }, " "));
+      const n = FIELDS.filter((x) => x.group === group).length;
+      root.append(h("section", { class: "card" },
+        h("div", { class: "card-h" },
+          h("h3", null, group),
+          h("span", { class: "note" }, GROUP_NOTE[group] || ""),
+          h("span", { class: "acts note" }, `${n} field${n === 1 ? "" : "s"}`)),
+        h("div", { class: "card-b" }, grid)));
     }
     const isOverridden = override !== null && fieldSet(f, override);
-    const value = f.kind === "vintage" ? (isOverridden ? override : base) : (isOverridden ? override[f.name] : base[f.name]);
+    const value = isOverridden ? override[f.name] : base[f.name];
     const el = control(f, value, ctx);
     setDisabled(el, readOnly || (override !== null && !isOverridden));
     controls.set(f.name, el);
     const id = "p_" + f.name + (override !== null ? "_o" : "");
-    if (f.kind === "vintage") el.firstChild.id = id; else el.id = id;
+    if (f.kind === "shape") el.setAttribute("aria-labelledby", id + "_l"); else el.id = id;
     let labelNode;
     if (override !== null) {
       const tick = h("input", { type: "checkbox", checked: isOverridden, disabled: readOnly, "aria-label": `Override ${f.label}` });
       tick.addEventListener("change", () => {
         setDisabled(el, !tick.checked);
         if (!tick.checked) {
-          if (f.kind === "vintage") el.set(base);
-          else {
-            const b = base[f.name];
-            el.value = b === null || b === undefined ? "" : String(b);
-          }
+          const b = base[f.name];
+          if (f.kind === "shape") el.setValue(b);
+          else el.value = b === null || b === undefined ? "" : String(b);
         }
       });
       ticks.set(f.name, tick);
-      labelNode = h("label", { for: id }, tick, " ", f.label);
+      labelNode = h("label", { for: id, id: id + "_l" }, tick, " ", f.label);
     } else {
-      labelNode = h("label", { for: id }, f.label);
+      labelNode = h("label", { for: id, id: id + "_l" }, f.label);
     }
     grid.append(h("div", { class: "field" }, h("div", { class: "lbl" }, labelNode, helpButton(f.name)), el,
-                         h("div", { class: "hint" }, f.hint)));
+                         h("div", { class: "hint" }, text(f.hint, ctx))));
   }
   return {
     node: root,
@@ -230,10 +233,121 @@ export function paramForm(base, ctx, { override = null, readOnly = false } = {})
       const out = {};
       for (const f of FIELDS) {
         if (override !== null && !ticks.get(f.name).checked) continue;
-        const v = read(f, controls.get(f.name));
-        if (f.kind === "vintage") Object.assign(out, v); else out[f.name] = v;
+        out[f.name] = read(f, controls.get(f.name));
       }
       return out;
+    },
+  };
+}
+
+
+/** What a value reads as in a column of values: the long form, with separators. */
+export function plainText(f, value, ctx) {
+  if (value === null || value === undefined || value === "") {
+    if (f.placeholder) return text(f.placeholder, ctx);
+    if (f.name === "event_type") return `blank \u2192 ${(ctx.eventTypes || [])[0] || "the first"}`;
+    return "blank";
+  }
+  if (f.kind === "shape") return SHAPES[value] || String(value);
+  if (f.kind === "money") return Number(value).toLocaleString("en-US");
+  return String(value);
+}
+
+function setValue(f, el, v) {
+  if (f.kind === "shape") { el.setValue(v || "exp"); return; }
+  if (v === null || v === undefined) { el.value = ""; return; }
+  el.value = f.kind === "money" ? Number(v).toLocaleString("en-US") : String(v);
+}
+
+/**
+ * The assumptions as one table: what the scenario says, whether this zip departs from it, and
+ * what it says instead. The form it replaces showed ten boxes already full of the scenario's
+ * values, which reads as ten things about to be changed rather than ten things being followed.
+ *
+ * `onChange` fires whenever a tick or a value moves, so a caller can keep a summary in step.
+ * `values()` returns only the ticked settings.
+ */
+export function overrideTable(base, ctx, { override = {}, owner = "this zip", onChange = null,
+                                           readOnly = false } = {}) {
+  const controls = new Map(), ticks = new Map();
+  const tbody = h("tbody");
+  let group = null;
+  for (const f of FIELDS) {
+    if (f.group !== group) {
+      group = f.group;
+      tbody.append(h("tr", { class: "grouprow" }, h("td", { colspan: 4, class: "l" },
+        h("span", { class: "over" }, group),
+        h("span", { class: "gn" }, " \u00b7 " + (GROUP_NOTE[group] || "")))));
+    }
+    const on = Object.prototype.hasOwnProperty.call(override, f.name);
+    const fire = () => onChange && onChange();
+    const el = control(f, on ? override[f.name] : base[f.name], ctx, fire);
+    el.setAttribute("aria-label", `${f.label} for ${owner}`);
+    if (!readOnly && f.kind !== "shape") {
+      el.addEventListener("change", fire);
+      el.addEventListener("input", fire);
+    }
+    const cell = h("td", { class: "l ownval" });
+    const tick = h("input", { type: "checkbox", checked: on, disabled: readOnly,
+                              "aria-label": `Give ${owner} its own ${f.label}` });
+    const tr = h("tr", null,
+      h("td", { class: "l nm" }, f.label, " ", helpButton(f.name)),
+      h("td", { class: "l" }, plainText(f, base[f.name], ctx)),
+      h("td", { class: "tick" }, tick),
+      cell);
+    const paint = () => {
+      clear(cell);
+      tr.classList.toggle("own", tick.checked);
+      cell.append(tick.checked ? el : h("span", { class: "mut" }, "follows scenario"));
+    };
+    tick.addEventListener("change", () => {
+      if (!tick.checked) setValue(f, el, base[f.name]);
+      paint();
+      fire();
+    });
+    paint();
+    tbody.append(tr);
+    controls.set(f.name, el);
+    ticks.set(f.name, tick);
+  }
+
+  const node = h("div", { class: "scroll" }, h("table", { class: "assump" },
+    h("thead", null, h("tr", null,
+      h("th", { class: "l" }, "Assumption"),
+      h("th", { class: "l" }, "Scenario value"),
+      h("th", { class: "tick" }, `${owner}\u2019s own`),
+      h("th", { class: "l" }, `${owner} value`))),
+    tbody));
+
+  const values = () => {
+    const out = {};
+    for (const f of FIELDS) {
+      if (!ticks.get(f.name).checked) continue;
+      out[f.name] = read(f, controls.get(f.name));
+    }
+    return out;
+  };
+
+  return {
+    node,
+    values,
+    /** [{label, from, to}] for every ticked setting whose value actually moved. */
+    changed() {
+      const out = [];
+      for (const f of FIELDS) {
+        if (!ticks.get(f.name).checked) continue;
+        let v;
+        try { v = read(f, controls.get(f.name)); } catch { continue; }
+        if (String(v) === String(base[f.name] === undefined ? null : base[f.name])) continue;
+        out.push({ name: f.name, label: f.label,
+                   from: valueText(f, base[f.name]) || "blank",
+                   to: valueText(f, v) || "blank" });
+      }
+      return out;
+    },
+    /** The names of the ticked settings, whether or not their value moved. */
+    ticked() {
+      return FIELDS.filter((f) => ticks.get(f.name).checked).map((f) => f.name);
     },
   };
 }

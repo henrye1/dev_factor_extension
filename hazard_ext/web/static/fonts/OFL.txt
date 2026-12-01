@@ -1,4 +1,9 @@
-Copyright 2019 IBM Corp. All rights reserved. IBMPlexSans-Italic[wdth,wght].ttf: Copyright 2019 IBM Corp. All rights reserved.
+Copyright 2010-2023 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+Source is a trademark of Adobe in the United States and/or other countries.
+
+Applies to the Source Sans 3 files in this folder:
+  source-sans-3-latin-{400,500,600,700,800}.woff2
+  source-sans-3-greek-{400,500,600,700,800}.woff2
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

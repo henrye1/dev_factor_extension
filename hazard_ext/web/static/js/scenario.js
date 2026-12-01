@@ -1,26 +1,26 @@
-// Scenario editor: the parameters, and one override row per zip.
+// Scenario editor: the parameters, and the zips that depart from them.
 
 import { api } from "./api.js";
-import { h, toast, reportError, openDialog, field, dataTable } from "./ui.js";
-import { paramForm, describe, vintageText } from "./params.js";
-import { statusChip } from "./project.js";
+import { h, toast, reportError, openDialog, confirmDialog, field, dataTable, btn, iconBtn,
+         icon, card } from "./ui.js";
+import { FIELDS, fieldSet, formContext, overrideTable, paramForm, valueText } from "./params.js";
 
 export async function scenarioView(pid, sid, ctx) {
   const [project, scenario, matrix] = await Promise.all([
     api.get(`/projects/${pid}`), api.get(`/projects/${pid}/scenarios/${sid}`), api.get(`/projects/${pid}/matrix`)]);
   const canEdit = project.role !== "viewer";
-  const eventTypes = [...new Set(project.datasets.flatMap((d) => d.profile.event_types || []))];
-  const formCtx = {
-    eventTypes: eventTypes.length ? eventTypes : ["Lifetime", "LifetimeSingle", "TwelveMonthSingle"],
-  };
-  const cells = new Map(matrix.cells.filter((c) => c.scenario_id === sid).map((c) => [c.dataset_id, c]));
+  const formCtx = formContext(project.datasets);
+  if (!formCtx.eventTypes.length) formCtx.eventTypes = ["Lifetime", "LifetimeSingle", "TwelveMonthSingle"];
+  const nZips = project.datasets.length;
+  const results = matrix.cells.filter((c) => c.scenario_id === sid && c.status === "ok").length;
 
   const name = h("input", { type: "text", value: scenario.name, disabled: !canEdit });
   const desc = h("input", { type: "text", disabled: !canEdit, value: scenario.description });
   const form = paramForm(scenario.params, formCtx, { readOnly: !canEdit });
 
-  const saveBtn = h("button", { type: "button", onclick: () => save(false) }, "Save changes");
-  const runBtn = h("button", { type: "button", class: "primary", onclick: () => save(true) }, "Save and run all zips");
+  const saveBtn = btn("Save changes", { ico: "save", onclick: () => save(false) });
+  const runBtn = btn(`Save and run ${nZips} zip${nZips === 1 ? "" : "s"}`,
+                     { kind: "primary", ico: "play_arrow", onclick: () => save(true) });
   // Results go stale only when the parameters actually change, so saving before any run is safe.
   const persist = (params) => api.put(`/projects/${pid}/scenarios/${sid}`, { name: name.value, description: desc.value, params });
   const save = async (thenRun) => {
@@ -42,76 +42,99 @@ export async function scenarioView(pid, sid, ctx) {
     } catch (err) { reportError(err); saveBtn.disabled = runBtn.disabled = false; runBtn.textContent = label; }
   };
 
+  // ---------------------------------------------------------------- overrides
+  const overrideOf = (d) => scenario.overrides[String(d.id)] || {};
+  const overridden = project.datasets.filter((d) => Object.keys(overrideOf(d)).length);
+
   const editOverride = (d) => {
-    const current = scenario.overrides[String(d.id)] || {};
-    const of = paramForm(scenario.params, formCtx, { override: current });
+    const of = overrideTable(scenario.params, formCtx, { override: overrideOf(d), owner: d.name });
     openDialog({
-      title: `Override for ${d.name}`, wide: true,
-      body: h("div", null,
-        h("p", { class: "muted" }, "Tick a parameter to give this zip its own value. Unticked parameters follow the scenario."),
-        of.node),
+      over: `${d.name} · ${scenario.name}`,
+      title: "Own values for this zip", wide: true, cls: "assumpdlg",
+      body: of.node,
       actions: [{ label: "Cancel" }, {
-        label: "Save override", kind: "primary",
+        label: "Save own values", kind: "primary",
         run: async () => {
           let params;
           try { params = of.values(); } catch (err) { toast(err.message, true); return true; }
           await api.put(`/projects/${pid}/scenarios/${sid}/overrides/${d.id}`, { params });
-          toast(Object.keys(params).length ? "Override saved" : "Override removed");
+          toast(Object.keys(params).length ? "Saved" : "The zip follows the scenario again");
           ctx.route();
         },
       }],
     });
   };
-  // Saves the form first, so the run uses what is on screen and not the last saved version.
-  const runZip = async (d, btn) => {
-    let params;
-    try { params = form.values(); } catch (err) { return toast(err.message, true); }
-    btn.disabled = true;
-    try {
-      await persist(params);
-      const [out] = await api.post(`/projects/${pid}/scenarios/${sid}/run`, { dataset_id: d.id });
-      toast(out.status === "ok" ? `${d.name} run` : `${d.name}: ${out.error}`, out.status !== "ok");
+
+  const clearOverride = (d) => confirmDialog(`${d.name} follows the scenario again?`,
+    "Its own values for this scenario are removed. Its results go out of date until it is run again.",
+    "Clear own values", async () => {
+      await api.put(`/projects/${pid}/scenarios/${sid}/overrides/${d.id}`, { params: {} });
+      toast("Cleared");
       ctx.route();
-    } catch (err) { reportError(err); btn.disabled = false; }
+    });
+
+  const addOverride = () => {
+    const free = project.datasets.filter((d) => !Object.keys(overrideOf(d)).length);
+    if (!free.length) return toast("Every zip already has its own values", true);
+    const pick = h("select", null, free.map((d) => h("option", { value: d.id }, d.name)));
+    openDialog({
+      title: "Give a zip its own values",
+      body: field("Zip", pick, "You choose which settings it departs on next."),
+      actions: [{ label: "Cancel" }, { label: "Continue", kind: "primary",
+        run: () => { const d = free.find((x) => String(x.id) === pick.value); setTimeout(() => editOverride(d), 0); } }],
+    });
   };
 
-  const overrides = project.datasets.length ? dataTable([
-    { label: "Zip", key: "name", fmt: (v, d) => h("a", { href: `#/p/${pid}/zip/${d.id}/${sid}` }, v) },
-    { label: "Category", key: "category" },
-    { label: "Own values for this zip", key: "id", fmt: (id) => {
-        const o = scenario.overrides[String(id)];
-        if (!o || !Object.keys(o).length) return h("span", { class: "muted" }, "Follows the scenario");
-        // the two vintage keys are one choice, shown as one chip
-        const chips = Object.entries(o).filter(([k]) => k !== "vintage_years" && k !== "vintage_start").map(([k, v]) => describe(k, v));
-        if ("vintage_years" in o || "vintage_start" in o) chips.push(`Vintages: ${vintageText(o)}`);
-        return h("div", { class: "ovr" }, chips.map((t) => h("span", { class: "kv" }, t)));
-      } },
-    { label: "Last run", key: "id", fmt: (id) => {
-        const c = cells.get(id) || { status: "none" };
-        const chip = statusChip(c);
-        if (c.status === "ok") return h("span", null, `LGD ${c.summary.lgd_selected.toFixed(4)} `, chip);
-        return h("span", null, chip, c.status === "error" ? " " + c.error : "");
-      } },
-    ...(canEdit ? [{ label: "", key: "id", fmt: (_, d) => {
-        const run = h("button", { type: "button" }, "Run");
-        run.addEventListener("click", () => runZip(d, run));
-        return h("div", { class: "actions" }, h("button", { type: "button", onclick: () => editOverride(d) }, "Edit override"), run);
-      } }] : []),
-  ], project.datasets, { plain: true, cls: "overrides" }) : h("p", { class: "empty" }, "Upload zips on the project page to give them their own values here.");
+  // One column per setting, so a row reads as the departure it is: a dot where the zip follows
+  // the scenario, the zip's own figure where it does not.
+  const departures = overridden.length ? dataTable([
+    { label: "Zip", key: "name", num: false, fz: true,
+      fmt: (v, d) => h("a", { href: `#/p/${pid}/zip/${d.id}/${sid}` }, v) },
+    ...FIELDS.map((f) => ({
+      label: f.label === "Tail shape" ? "Shape" : f.label.replace(" (R)", ""), key: "id",
+      cls: "", fmt: (_, d) => {
+        const o = overrideOf(d);
+        if (!fieldSet(f, o)) return h("span", { class: "mut" }, "·");
+        return h("span", { class: "own" }, valueText(f, o[f.name]) || "blank");
+      },
+    })),
+    ...(canEdit ? [{ label: "", key: "id", fmt: (_, d) => h("div", { class: "rowacts" },
+        iconBtn("tune", { title: `Change what ${d.name} departs on`, onclick: () => editOverride(d) }),
+        btn("Clear", { kind: "ghost", onclick: () => clearOverride(d) })) }] : []),
+  ], overridden, { plain: true, cls: "overrides" }) : null;
+
+  const followers = nZips - overridden.length;
+  const overrideFoot = h("div", { class: "tfoot" },
+    "Scenario value: ", h("span", { class: "mut" }, "·"), " Zip’s own value: tinted.",
+    followers ? ` ${followers === nZips ? "All" : "Other"} ${followers} zip${followers === 1 ? "" : "s"} follow the scenario.` : "");
 
   return {
-    trail: [{ label: "Projects", href: "#/projects" }, { label: project.name, href: `#/p/${pid}` }, { label: scenario.name }],
-    node: h("div", null,
+    trail: [{ label: "Projects", href: "#/projects" }, { label: project.name, href: `#/p/${pid}` },
+            { label: "Scenario" }],
+    node: h("div", { class: "page" },
       h("div", { class: "pagehead" },
-        h("div", null, h("h1", null, scenario.name),
-          h("div", { class: "sub" }, "These parameters apply to every zip in the project, except where a zip has its own value below.")),
-        canEdit ? h("div", { class: "actions" }, saveBtn, runBtn) : null),
-      h("section", { class: "block" },
-        h("div", { class: "row" }, field("Name", name), field("Description", desc)),
-        h("div", { class: "small" }, " "),
-        form.node),
-      h("section", { class: "block" },
-        h("header", null, h("h2", null, "Per-zip overrides")),
-        overrides)),
+        h("div", null,
+          h("div", { class: "over" }, `Scenario · applies to all ${nZips} zip${nZips === 1 ? "" : "s"}`),
+          h("h1", null, scenario.name)),
+        canEdit ? h("div", { class: "actions" },
+          btn("Cancel", { kind: "ghost", href: `#/p/${pid}` }), saveBtn, runBtn) : null),
+      card({ body: h("div", { class: "namerow" }, field("Name", name), field("Description", desc)) }),
+      form.node,
+      // what saving costs, said before the save rather than after it
+      results ? h("div", { class: "infoline" }, icon("info", { size: 18 }),
+        h("div", null, `Changing any field marks this scenario’s ${results} result`,
+          results === 1 ? "" : "s", " ", h("b", null, "out of date"),
+          "; Excel export is refused until they are re-run.")) : null,
+      card({
+        title: h("span", null, "Per-zip overrides ", h("span", { class: "cnt" }, overridden.length)),
+        note: "A zip with its own value ignores the scenario for that field only.",
+        actions: canEdit ? [btn("Add override", { ico: "add", onclick: addOverride })] : [],
+        cls: "flat",
+        body: nZips
+          ? h("div", null, departures ? h("div", { class: "scroll" }, departures) : null,
+              h("div", { class: "card-b" }, overrideFoot))
+          : h("div", { class: "card-b" },
+              h("p", { class: "empty" }, "Upload zips on the project page to give them their own values here.")),
+      })),
   };
 }

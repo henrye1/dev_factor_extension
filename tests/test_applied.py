@@ -34,13 +34,11 @@ def test_roll_forward_divides_by_the_remaining_balance():
 
 
 def test_implied_lgd_matches_the_engine_derivation():
-    # The engine's derived LGD beyond LastTS rolls the base row forward in exactly this way, so
-    # feeding the base row's extended curve back in must reproduce the derived column.
-    data = load_zip("44")
-    res = compute(data, Params(method=3, target_ts=200, max_bucket=300, last_ts=0))
-    c = res.base_curves[2, 1:301]                     # log-normal extended cash curve of row 1
-    lgd = implied_lgd(c, res.config["v"], 300, 200)
-    np.testing.assert_allclose(lgd, res.lgd_ts["derived_logn"], atol=1e-12)
+    # Beyond the observed TermSteps the engine rolls TermStep 1's curve forward in exactly this
+    # way, so feeding that curve back in must reproduce the derived LGD column.
+    res = compute(load_zip("44"), Params(target_ts=200, max_bucket=300))
+    lgd = implied_lgd(res.base_curve[1:301], res.config["v"], 300, 200)
+    np.testing.assert_allclose(lgd, res.lgd_ts["lgd_derived"], atol=1e-12)
 
 
 def test_outstanding_basis_round_trip():

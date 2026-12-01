@@ -69,13 +69,12 @@ def summarise(res: ExtensionResult) -> dict:
     j = res.to_json()
     a, c = j["averages"], j["config"]
     return {
-        "lgd_file": a["lgd_file"], "lgd_replica": a["lgd_replica"], "lgd_exp": a["lgd_exp"],
-        "lgd_power": a["lgd_power"], "lgd_logn": a["lgd_logn"],
-        "lgd_selected": a["lgd_selected"], "uplift": a["uplift"],
-        "uplift_simple": a["uplift_simple"], "exposure_total": a["exposure_total"],
-        "method": c["method"], "method_label": c["method_label"],
-        "lam": c["lam"], "gam": c["gam"], "mu": c["mu"], "sigma": c["sigma"], "rate": c["rate"],
-        "vintage_filter": bool(c["vintage_filter"]), "vintages": vintage_note(c), "report_month": c["report_month"],
+        "lgd_orig": a["lgd_orig"], "lgd_exp": a["lgd_exp"], "lgd_logn": a["lgd_logn"], "lgd_ll": a["lgd_ll"],
+        "lgd_selected": a["lgd_selected"], "change": a["change"], "exposure_total": a["exposure_total"],
+        "shape": c["shape"], "shape_label": c["shape_label"], "status": c["status"],
+        "lam": c["lam"], "mu": c["mu"], "sigma": c["sigma"], "alpha": c["alpha"], "beta": c["beta"],
+        "rate": c["rate"], "report_month": c["report_month"],
+        "vintage_filter": bool(c["vintage_filter"]), "vintages": vintage_note(c),
         "n": j["n"], "warnings": len(j["warnings"]),
         # the final LGD series, so the comparison charts need not load the whole payload
         "lgd_final": j["lgd_ts"]["lgd_final"],
@@ -118,16 +117,16 @@ def recompute(db: Session, cache: DataCache, result: Result) -> ExtensionResult:
     if result.status != "ok":
         raise EngineError(result.error or "This result has not been computed")
     if is_legacy_result(result):
-        raise EngineError("This result was computed with the removed reference-curve method; run the scenario again")
+        raise EngineError("This result was computed with an earlier version of the model; run the scenario again")
     params = load_params(result.effective_params)
     return compute(cache.get(result.dataset.blob_key), params)
 
 
 def is_legacy_summary(summary: dict | None) -> bool:
-    """True for a result stored before the reference-curve shape was replaced by log-normal.
-    Judged on the summary, which every route loads, not the payload."""
+    """True for a result stored before the app was brought in line with the slim workbook
+    (20 Nov 2026). Judged on the summary, which every route loads, not the payload."""
     s = summary or {}
-    return "lgd_client" in s or ("lgd_logn" not in s and bool(s))
+    return bool(s) and "lgd_ll" not in s
 
 
 def is_legacy_result(result: Result) -> bool:
@@ -148,65 +147,38 @@ def mark_stale(db: Session, *, scenario_id: int | None = None, dataset_id: int |
     db.execute(stmt)
 
 
-def migrate_fit_solver(session_factory) -> dict:
-    """One-off data migration for the fit solver parameter (13 October 2026). Idempotent.
+def migrate_slim(session_factory) -> dict:
+    """One-off data migration for the slim model (20 November 2026). Idempotent and cheap, so it
+    runs at every start.
 
-    Scenarios saved before the parameter existed were fitted by log-linear least squares. They
-    are stamped ``fit_solver = "ols"`` so their stored results stay exactly what they were;
-    new scenarios default to the weighted Levenberg–Marquardt fit. Overrides are left alone
-    (a missing key inherits the scenario's value)."""
-    stamped = 0
-    with session_factory() as db:
-        for s in db.execute(select(Scenario)).scalars():
-            if "fit_solver" not in (s.params or {}):
-                s.params = {**(s.params or {}), "fit_solver": "ols"}
-                stamped += 1
-        db.commit()
-    if stamped:
-        log.info("Fit-solver migration: %d scenario(s) stamped with the log-linear solver", stamped)
-    return {"stamped": stamped}
-
-
-def migrate_report_date(session_factory) -> dict:
-    """'Last N years' now counts back from the report date (20 October 2026), not from the zip's newest
-    vintage. A result that used it and was stored before (no report_month in its summary) may have a
-    different window now, so it is marked out of date. Idempotent."""
-    stale = 0
-    with session_factory() as db:
-        for r in db.execute(select(Result).where(Result.status == "ok", Result.stale.is_(False))).scalars():
-            if (r.effective_params or {}).get("vintage_years") is not None and "report_month" not in (r.summary or {}):
-                r.stale = True
-                stale += 1
-        db.commit()
-    if stale:
-        log.info("Report-date migration: %d result(s) on 'last N years' marked out of date", stale)
-    return {"stale": stale}
-
-
-def migrate_three_methods(session_factory) -> dict:
-    """One-off data migration for the switch from the reference-curve shape to log-normal
-    (9 October 2026). Idempotent and cheap, so it runs at every start.
-
-    - removes the retired ``client_cohort`` key from scenario and override parameters;
-    - marks every result that still holds reference-curve figures as stale (a stored
-      method 3 keeps its number and now means log-normal; its old figures are never current).
+    - the old ``method`` becomes ``shape`` (1 exponential, 3 log-normal; the power law, 2, is gone
+      and falls back to the default shape);
+    - a MinExposure stated as a percentage is dropped, so the Rand default applies;
+    - every retired parameter is removed from scenarios and per-zip overrides;
+    - every result computed by the old model is marked out of date.
     """
     from ..engine.params import RETIRED
-    stripped = stale = 0
+    shapes = {1: "exp", 3: "logn"}
+
+    def clean(params: dict) -> dict:
+        out = {k: v for k, v in params.items() if k not in RETIRED}
+        if "method" in params and "shape" not in params and params["method"] in shapes:
+            out["shape"] = shapes[params["method"]]
+        if params.get("min_exposure_mode") == "pct":
+            out.pop("min_exposure", None)
+        return out
+
+    cleaned = stale = 0
     with session_factory() as db:
-        for s in db.execute(select(Scenario)).scalars():
-            if any(k in (s.params or {}) for k in RETIRED):
-                s.params = {k: v for k, v in s.params.items() if k not in RETIRED}
-                stripped += 1
-        for o in db.execute(select(ScenarioOverride)).scalars():
-            if any(k in (o.params or {}) for k in RETIRED):
-                o.params = {k: v for k, v in o.params.items() if k not in RETIRED}
-                stripped += 1
+        for row in [*db.execute(select(Scenario)).scalars(), *db.execute(select(ScenarioOverride)).scalars()]:
+            if any(k in (row.params or {}) for k in RETIRED):
+                row.params = clean(row.params)
+                cleaned += 1
         for r in db.execute(select(Result).where(Result.status == "ok", Result.stale.is_(False))).scalars():
             if is_legacy_summary(r.summary):
                 r.stale = True
                 stale += 1
         db.commit()
-    if stripped or stale:
-        log.info("Three-methods migration: %d parameter set(s) cleaned, %d result(s) marked out of date", stripped, stale)
-    return {"stripped": stripped, "stale": stale}
+    if cleaned or stale:
+        log.info("Slim-model migration: %d parameter set(s) cleaned, %d result(s) marked out of date", cleaned, stale)
+    return {"cleaned": cleaned, "stale": stale}

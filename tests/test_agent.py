@@ -43,37 +43,37 @@ class FakeClient:
 # ------------------------------------------------------------- unit: context
 STATE = {
     "zips": [{"name": "VB44", "id": 9, "category": "44"}, {"name": "VBALL", "id": 3, "category": "ALL"}],
-    "scenarios": [{"name": "Exponential", "id": 4, "params": {"method": 1, "max_bucket": 480, "target_ts": 360},
-                   "overrides": {"VBALL": {"method": 1}}}],
+    "scenarios": [{"name": "Exponential", "id": 4, "params": {"shape": "exp", "max_bucket": 480, "target_ts": 360},
+                   "overrides": {"VBALL": {"shape": "exp"}}}],
     "headline": [],
 }
 
 
 def test_proposal_is_validated_and_diffed():
     ctx = AgentContext(STATE, lambda *a: {})
-    out = ctx.propose({"scope": "scenario", "scenario": "Exponential", "zip": "", "changes": {"max_bucket": 60, "method": 1},
+    out = ctx.propose({"scope": "scenario", "scenario": "Exponential", "zip": "", "changes": {"max_bucket": 400, "shape": "exp"},
                        "run_after": True, "reason": "test"})
-    assert out["proposal_recorded"] and out["diff"] == [{"param": "max_bucket", "old": 480, "new": 60}]   # unchanged method dropped
-    assert ctx.proposals[0]["scenario_id"] == 4 and ctx.proposals[0]["changes"] == {"max_bucket": 60}
-    assert "error" in ctx.propose({"scope": "scenario", "scenario": "Nope", "zip": "", "changes": {"max_bucket": 60}, "run_after": True, "reason": ""})
+    assert out["proposal_recorded"] and out["diff"] == [{"param": "max_bucket", "old": 480, "new": 400}]   # unchanged shape dropped
+    assert ctx.proposals[0]["scenario_id"] == 4 and ctx.proposals[0]["changes"] == {"max_bucket": 400}
+    assert "error" in ctx.propose({"scope": "scenario", "scenario": "Nope", "zip": "", "changes": {"max_bucket": 400}, "run_after": True, "reason": ""})
     assert "Unknown parameter" in ctx.propose({"scope": "scenario", "scenario": "Exponential", "zip": "", "changes": {"maxstep": 60}, "run_after": True, "reason": ""})["error"]
     assert "Invalid value" in ctx.propose({"scope": "scenario", "scenario": "Exponential", "zip": "", "changes": {"max_bucket": 10 ** 9}, "run_after": True, "reason": ""})["error"]
-    assert "No zip" in ctx.propose({"scope": "zip", "scenario": "Exponential", "zip": "VB99", "changes": {"last_ts": 77}, "run_after": True, "reason": ""})["error"]
-    z = ctx.propose({"scope": "zip", "scenario": "Exponential", "zip": "VB44", "changes": {"last_ts": 77}, "run_after": True, "reason": ""})
-    assert z["diff"] == [{"param": "last_ts", "old": None, "new": 77}]
-    assert "already in place" in ctx.propose({"scope": "zip", "scenario": "Exponential", "zip": "VBALL", "changes": {"method": 1}, "run_after": True, "reason": ""})["note"]
+    assert "No zip" in ctx.propose({"scope": "zip", "scenario": "Exponential", "zip": "VB99", "changes": {"window": 7}, "run_after": True, "reason": ""})["error"]
+    z = ctx.propose({"scope": "zip", "scenario": "Exponential", "zip": "VB44", "changes": {"window": 7}, "run_after": True, "reason": ""})
+    assert z["diff"] == [{"param": "window", "old": None, "new": 7}]
+    assert "already in place" in ctx.propose({"scope": "zip", "scenario": "Exponential", "zip": "VBALL", "changes": {"shape": "exp"}, "run_after": True, "reason": ""})["note"]
 
 
 def test_run_agent_loops_over_tools_until_text():
     client = FakeClient([
         ([_tool("get_state", {})], "tool_use"),
         ([_text("I'll propose that."), _tool("propose_change", {"scope": "scenario", "scenario": "Exponential", "zip": "",
-                                                                "changes": {"max_bucket": 60}, "run_after": True, "reason": "asked"}, "tu2")], "tool_use"),
-        ([_text("Proposed: MaxBucket 480 to 60 on Exponential, all zips. Confirm to apply and rerun.")], "end_turn"),
+                                                                "changes": {"max_bucket": 400}, "run_after": True, "reason": "asked"}, "tu2")], "tool_use"),
+        ([_text("Proposed: MaxBucket 480 to 400 on Exponential, all zips. Confirm to apply and rerun.")], "end_turn"),
     ])
     ctx = AgentContext(STATE, lambda *a: {})
-    out = run_agent(client, "claude-opus-5-5", [{"role": "user", "content": "set the max step to 60 on Exponential"}], ctx, "project page")
-    assert out["proposals"][0]["changes"] == {"max_bucket": 60}
+    out = run_agent(client, "claude-opus-5-5", [{"role": "user", "content": "set the max step to 400 on Exponential"}], ctx, "project page")
+    assert out["proposals"][0]["changes"] == {"max_bucket": 400}
     assert "Proposed" in out["reply"] and out["usage"]["input_tokens"] == 300
     first = client.calls[0]
     assert first["model"] == "claude-opus-5-5" and first["tools"] is TOOLS and "project page" in first["system"]
@@ -101,7 +101,7 @@ def world(tmp_path_factory):
         pid = c.post("/api/projects", json={"name": "P"}, headers=H).json()["id"]
         out = c.post(f"/api/projects/{pid}/datasets", files=[("files", ("debug (44).zip", zip_path("44").read_bytes(), "application/zip"))], headers=H).json()
         did = out[0]["dataset"]["id"]
-        sid = c.post(f"/api/projects/{pid}/scenarios", json={"name": "Exponential", "params": {"method": 1}}, headers=H).json()["id"]
+        sid = c.post(f"/api/projects/{pid}/scenarios", json={"name": "Exponential", "params": {"shape": "exp"}}, headers=H).json()["id"]
         c.post(f"/api/projects/{pid}/scenarios/{sid}/run", json={}, headers=H)
         yield SimpleNamespace(app=app, c=c, pid=pid, did=did, sid=sid)
 
@@ -116,14 +116,14 @@ def test_proposal_round_trip_through_the_api(world):
     pid, sid, did = world.pid, world.sid, world.did
     world.app.state.agent_client = FakeClient([
         ([_tool("get_result", {"scenario": "Exponential", "zip": "VB44", "termsteps": [1, 60]})], "tool_use"),
-        ([_tool("propose_change", {"scope": "scenario", "scenario": "Exponential", "zip": "", "changes": {"max_bucket": 60},
+        ([_tool("propose_change", {"scope": "scenario", "scenario": "Exponential", "zip": "", "changes": {"max_bucket": 400},
                                    "run_after": True, "reason": "user asked"}, "tu2")], "tool_use"),
-        ([_text("Proposed: MaxBucket 420 to 60 on Exponential for all zips.")], "end_turn"),
+        ([_text("Proposed: MaxBucket 420 to 400 on Exponential for all zips.")], "end_turn"),
     ])
-    r = world.c.post(f"/api/projects/{pid}/agent", json={"history": [{"role": "user", "content": "set max step to 60"}], "view": "project page"}, headers=H)
+    r = world.c.post(f"/api/projects/{pid}/agent", json={"history": [{"role": "user", "content": "set max step to 400"}], "view": "project page"}, headers=H)
     assert r.status_code == 200, r.text
     out = r.json()
-    assert out["can_apply"] is True and out["proposals"][0]["diff"] == [{"param": "max_bucket", "old": 420, "new": 60}]
+    assert out["can_apply"] is True and out["proposals"][0]["diff"] == [{"param": "max_bucket", "old": 420, "new": 400}]
     # the get_result tool read the real stored result
     sent = world.app.state.agent_client.calls[1]["messages"][-1]["content"][0]["content"]
     got = json.loads(sent)
@@ -134,8 +134,8 @@ def test_proposal_round_trip_through_the_api(world):
     assert world.c.put(f"/api/projects/{pid}/scenarios/{sid}", json={"params": {**s["params"], **p["changes"]}}, headers=H).status_code == 200
     assert world.c.post(f"/api/projects/{pid}/agent/{out['log_id']}/applied", headers=H).status_code == 200
     log = world.c.get(f"/api/projects/{pid}/agent/log").json()
-    assert log[0]["applied"] is True and log[0]["instruction"] == "set max step to 60"
-    assert world.c.get(f"/api/projects/{pid}/scenarios/{sid}").json()["params"]["max_bucket"] == 60
+    assert log[0]["applied"] is True and log[0]["instruction"] == "set max step to 400"
+    assert world.c.get(f"/api/projects/{pid}/scenarios/{sid}").json()["params"]["max_bucket"] == 400
 
 
 def test_viewer_can_ask_but_not_change(world):
@@ -145,11 +145,11 @@ def test_viewer_can_ask_but_not_change(world):
     v = TestClient(world.app)
     assert v.post("/api/auth/login", json={"email": "v@example.com", "password": "viewer-password-1"}, headers=H).status_code == 200
     world.app.state.agent_client = FakeClient([
-        ([_tool("propose_change", {"scope": "zip", "scenario": "Exponential", "zip": "VB44", "changes": {"last_ts": 77},
+        ([_tool("propose_change", {"scope": "zip", "scenario": "Exponential", "zip": "VB44", "changes": {"window": 7},
                                    "run_after": True, "reason": ""})], "tool_use"),
-        ([_text("Proposed LastTS 77 for VB44.")], "end_turn"),
+        ([_text("Proposed window 7 for VB44.")], "end_turn"),
     ])
-    out = v.post(f"/api/projects/{pid}/agent", json={"history": [{"role": "user", "content": "last ts 77 for vb44"}]}, headers=H).json()
+    out = v.post(f"/api/projects/{pid}/agent", json={"history": [{"role": "user", "content": "window 7 for vb44"}]}, headers=H).json()
     assert out["proposals"] == [] and out["can_apply"] is False and "viewer access" in out["reply"]
 
 

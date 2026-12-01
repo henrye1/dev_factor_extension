@@ -41,6 +41,9 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     session_version: Mapped[int] = mapped_column(Integer, default=0)   # raised on sign-out
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # null until the account is first used: an administrator's main question about a dormant
+    # account is whether anyone has ever signed in with it
+    last_sign_in: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), default=None)
 
 
 class Project(Base):
@@ -68,7 +71,7 @@ class ProjectMember(Base):
 
 
 class Dataset(Base):
-    """One uploaded debug zip (its parsed lgd_recovery data is stored as a blob)."""
+    """One uploaded debug zip (its parsed run-off data is stored as a blob)."""
     __tablename__ = "datasets"
     __table_args__ = (UniqueConstraint("project_id", "sha256", name="uq_dataset_project_sha"),)
     id: Mapped[int] = mapped_column(Integer, primary_key=True)

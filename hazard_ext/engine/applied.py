@@ -49,7 +49,7 @@ def rate_at(c_face: np.ndarray, ts: int, max_bucket: int) -> tuple[np.ndarray, n
     at ts, for b = ts..max_bucket. Returns (buckets, rates); rates are nan where the curve has no
     balance left or no value.
 
-    This is the same roll-forward the engine uses for TermSteps beyond LastTS.
+    This is the same roll-forward the engine uses for TermSteps beyond the last observed one.
     """
     c = np.zeros(max(max_bucket, len(c_face)) + 1)
     c[1:len(c_face) + 1] = c_face

@@ -40,13 +40,22 @@ export function lineChart(host, spec) {
   const svg = s("svg", { role: "img", tabindex: "0", "aria-label": spec.title });
   const tip = h("div", { class: "tip", hidden: true });
   const legend = h("div", { class: "legend" });
-  host.append(
-    h("div", { class: "head" },
+  // `chrome: false` leaves the title to whatever card the chart sits in; `legendSide` stands the
+  // legend up beside the plot, where a long list of names reads as a list rather than a wrapped row
+  if (spec.chrome !== false) {
+    host.append(h("div", { class: "head" },
       h("div", null, h("h3", null, spec.title), spec.subtitle ? h("div", { class: "sub" }, spec.subtitle) : null),
-      spec.control ? h("div", { class: "ctl" }, spec.control) : null),
-    svg, legend, tip);
+      spec.control ? h("div", { class: "ctl" }, spec.control) : null));
+  }
+  if (spec.legendSide) host.append(h("div", { class: "cbody" }, svg, legend));
+  else host.append(legend, svg);
+  host.append(tip);
 
-  const yFmtDefault = spec.yLog ? (v) => Number((v * 100).toPrecision(1)).toString() + "%" : null;
+  const SUP = { "-": "\u207b", 0: "\u2070", 1: "\u00b9", 2: "\u00b2", 3: "\u00b3", 4: "\u2074",
+                5: "\u2075", 6: "\u2076", 7: "\u2077", 8: "\u2078", 9: "\u2079" };
+  const yFmtDefault = spec.yLog
+    ? (v) => "10" + String(Math.round(Math.log10(v))).split("").map((c) => SUP[c]).join("")
+    : null;
   let geo = null;          // geometry of the last draw, used by the pointer handlers
   let cursor = -1;
 
@@ -54,7 +63,8 @@ export function lineChart(host, spec) {
 
   function drawLegend() {
     clear(legend);
-    if (spec.series.length < 2) return;
+    if (spec.series.length < 2 && !spec.legendSide) return;
+    if (spec.legendTitle) legend.append(h("span", { class: "over" }, spec.legendTitle));
     for (const d of spec.series) {
       const key = h("span", { class: "key" + (d.dots ? " dot" : d.dash ? " dash" : "") });
       key.style.color = d.color;
@@ -64,12 +74,13 @@ export function lineChart(host, spec) {
         onclick: () => { hidden.has(d.name) ? hidden.delete(d.name) : hidden.add(d.name); drawLegend(); draw(); },
       }, key, d.name));
     }
+    if (spec.legendNote) legend.append(h("span", { class: "lbl" }, spec.legendNote));
   }
 
   function draw() {
     clear(svg);
-    const W = Math.max(320, svg.clientWidth || host.clientWidth - 30 || 600);
-    const H = 300;
+    const W = Math.max(280, svg.clientWidth || host.clientWidth - 30 || 600);
+    const H = { full: 300, half: 210, spark: 128 }[spec.size || "full"];
     svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
     const vis = visible();
     const labelEnds = vis.length <= 4 && vis.length >= 2 && W >= 560;
@@ -114,9 +125,16 @@ export function lineChart(host, spec) {
       svg.append(s("line", { class: "grid", x1: m.l, x2: m.l + pw, y1: y, y2: y }));
       svg.append(s("text", { x: m.l - 8, y: y + 4, "text-anchor": "end" }, yFmt(v)));
     }
-    const xt = linearTicks(x0, x1, Math.max(3, Math.floor(pw / 80)));
-    for (const v of xt.ticks) {
-      if (v < x0 - 1e-9 || v > x1 + 1e-9) continue;
+    // Round ticks fall on round numbers, which are rarely where the data starts: a chart of
+    // buckets 1 to 240 would be labelled 100 and 200 and say nothing about where it begins.
+    // So the first value is always labelled, and a round tick that would sit on top of it goes.
+    // asking for three leaves a span of 360 with a step of 200 and so a single label;
+    // four is the fewest that reliably lands on a step the axis can be read from
+    const xt = linearTicks(x0, x1, Math.max(4, Math.floor(pw / 130)));
+    const xticks = xt.ticks.filter((v) => v >= x0 - 1e-9 && v <= x1 + 1e-9);
+    const near = (x1 - x0) * 0.08;
+    const xshown = [x0, ...xticks.filter((v) => Math.abs(v - x0) > near)];
+    for (const v of xshown) {
       const x = sx(v);
       svg.append(s("line", { class: "axisline", x1: x, x2: x, y1: m.t + ph, y2: m.t + ph + 4 }));
       svg.append(s("text", { x, y: m.t + ph + 17, "text-anchor": "middle" }, String(Math.round(v))));
@@ -124,12 +142,23 @@ export function lineChart(host, spec) {
     svg.append(s("line", { class: "axisline", x1: m.l, x2: m.l + pw, y1: m.t + ph, y2: m.t + ph }));
     if (spec.xLabel) svg.append(s("text", { x: m.l + pw / 2, y: H - 3, "text-anchor": "middle" }, spec.xLabel));
 
+    for (const band of spec.bands || []) {
+      const a = Math.max(m.l, sx(band.from)), b = Math.min(m.l + pw, sx(band.to));
+      if (!(b > a)) continue;
+      svg.append(s("rect", { x: a, y: m.t, width: b - a, height: ph,
+                             fill: "#0b188f", opacity: "0.06" }));
+      if (band.label) {
+        svg.append(s("text", { x: a - 5, y: m.t + ph - 8, "text-anchor": "end",
+                               fill: "#0b188f", "font-weight": "600" }, band.label));
+      }
+    }
     for (const ref of spec.refs || []) {
       if (ref.x === null || ref.x === undefined || ref.x < x0 || ref.x > x1) continue;
       const x = sx(ref.x);
       svg.append(s("line", { x1: x, x2: x, y1: m.t, y2: m.t + ph, stroke: "#7b869c", "stroke-width": 1, "stroke-dasharray": "2 4" }));
       const right = x > m.l + pw - 90;
-      svg.append(s("text", { x: x + (right ? -5 : 5), y: m.t + 10, "text-anchor": right ? "end" : "start" }, ref.label));
+      svg.append(s("text", { x: x + (right ? -5 : 5), y: m.t + 10, "text-anchor": right ? "end" : "start",
+                             fill: "#0b188f", "font-weight": "600" }, ref.label));
     }
 
     const clipId = "clip" + Math.random().toString(36).slice(2, 9);
@@ -246,6 +275,7 @@ export function lineChart(host, spec) {
 
 // Fixed colours by entity. The three tail shapes take the first three categorical slots.
 export const COLORS = {
-  file: "#7b869c", exp: "#2a78d6", power: "#eb6834", logn: "#1baf7a", final: "#14213d",
-  scenario: ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#008300", "#4a3aa7", "#e34948"],
+  file: "#7b869c", exp: "#2a78d6", logn: "#1baf7a", ll: "#eb6834", final: "#14213d",
+  // deliberately none of exp/logn/ll above: a line's colour says which scenario, never which shape
+  scenario: ["#0b188f", "#7b2fa8", "#e37b2b", "#00848e", "#b5176b", "#5c7a00", "#7a4a1e", "#c62828"],
 };

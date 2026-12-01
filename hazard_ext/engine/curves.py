@@ -1,7 +1,7 @@
-"""Reference curves used as tail shape 3.
+"""Reading the client's applied curve files (comparison only; they never feed the calculation).
 
 A curve is a monthly recovery rate as a fraction of the balance at default by month since
-default, t = 1, 2, ... There are no built-in curves: method 3 uses only the curves uploaded to
+default, t = 1, 2, ... There are no built-in curves: the comparison uses only the curves uploaded to
 the project, so one client's curves never reach another client's project.
 """
 from __future__ import annotations
