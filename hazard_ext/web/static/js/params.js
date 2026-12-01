@@ -1,7 +1,7 @@
 // The scenario parameter form. Used in full for a scenario and, with a tick box per field,
 // for a zip's override.
 
-import { h, segmented } from "./ui.js";
+import { h, clear, segmented } from "./ui.js";
 import { helpButton } from "./help.js";
 import { COLORS } from "./chart.js";
 
@@ -113,9 +113,9 @@ function setDisabled(el, flag) {
 
 /** The three shapes as one control, each in its own colour: the colour is how the shape is
  *  read everywhere else on the page, so it belongs on the control that chooses it. */
-function shapeControl(value) {
+function shapeControl(value, onInput) {
   const opts = Object.entries(SHAPES).map(([k, label]) => [k, h("span", null, swatch(k), " ", label)]);
-  const seg = segmented(opts, value || "exp", () => {}, "Tail shape");
+  const seg = segmented(opts, value || "exp", () => onInput && onInput(), "Tail shape");
   seg.classList.add("wide");
   return seg;
 }
@@ -126,9 +126,9 @@ function swatch(shape) {
   return e;
 }
 
-function control(f, value, ctx) {
+function control(f, value, ctx, onInput) {
   const ph = f.placeholder ? text(f.placeholder, ctx) : f.blank ? "empty" : "";
-  if (f.kind === "shape") return shapeControl(value);
+  if (f.kind === "shape") return shapeControl(value, onInput);
   if (f.kind === "month" || f.kind === "money") {
     // both want thousands separators or a YYYY-MM the browser will not reformat, so neither
     // can be type=number or type=month
@@ -236,6 +236,118 @@ export function paramForm(base, ctx, { override = null, readOnly = false } = {})
         out[f.name] = read(f, controls.get(f.name));
       }
       return out;
+    },
+  };
+}
+
+
+/** What a value reads as in a column of values: the long form, with separators. */
+export function plainText(f, value, ctx) {
+  if (value === null || value === undefined || value === "") {
+    if (f.placeholder) return text(f.placeholder, ctx);
+    if (f.name === "event_type") return `blank \u2192 ${(ctx.eventTypes || [])[0] || "the first"}`;
+    return "blank";
+  }
+  if (f.kind === "shape") return SHAPES[value] || String(value);
+  if (f.kind === "money") return Number(value).toLocaleString("en-US");
+  return String(value);
+}
+
+function setValue(f, el, v) {
+  if (f.kind === "shape") { el.setValue(v || "exp"); return; }
+  if (v === null || v === undefined) { el.value = ""; return; }
+  el.value = f.kind === "money" ? Number(v).toLocaleString("en-US") : String(v);
+}
+
+/**
+ * The assumptions as one table: what the scenario says, whether this zip departs from it, and
+ * what it says instead. The form it replaces showed ten boxes already full of the scenario's
+ * values, which reads as ten things about to be changed rather than ten things being followed.
+ *
+ * `onChange` fires whenever a tick or a value moves, so a caller can keep a summary in step.
+ * `values()` returns only the ticked settings.
+ */
+export function overrideTable(base, ctx, { override = {}, owner = "this zip", onChange = null,
+                                           readOnly = false } = {}) {
+  const controls = new Map(), ticks = new Map();
+  const tbody = h("tbody");
+  let group = null;
+  for (const f of FIELDS) {
+    if (f.group !== group) {
+      group = f.group;
+      tbody.append(h("tr", { class: "grouprow" }, h("td", { colspan: 4, class: "l" },
+        h("span", { class: "over" }, group),
+        h("span", { class: "gn" }, " \u00b7 " + (GROUP_NOTE[group] || "")))));
+    }
+    const on = Object.prototype.hasOwnProperty.call(override, f.name);
+    const fire = () => onChange && onChange();
+    const el = control(f, on ? override[f.name] : base[f.name], ctx, fire);
+    el.setAttribute("aria-label", `${f.label} for ${owner}`);
+    if (!readOnly && f.kind !== "shape") {
+      el.addEventListener("change", fire);
+      el.addEventListener("input", fire);
+    }
+    const cell = h("td", { class: "l ownval" });
+    const tick = h("input", { type: "checkbox", checked: on, disabled: readOnly,
+                              "aria-label": `Give ${owner} its own ${f.label}` });
+    const tr = h("tr", null,
+      h("td", { class: "l nm" }, f.label, " ", helpButton(f.name)),
+      h("td", { class: "l" }, plainText(f, base[f.name], ctx)),
+      h("td", { class: "tick" }, tick),
+      cell);
+    const paint = () => {
+      clear(cell);
+      tr.classList.toggle("own", tick.checked);
+      cell.append(tick.checked ? el : h("span", { class: "mut" }, "follows scenario"));
+    };
+    tick.addEventListener("change", () => {
+      if (!tick.checked) setValue(f, el, base[f.name]);
+      paint();
+      fire();
+    });
+    paint();
+    tbody.append(tr);
+    controls.set(f.name, el);
+    ticks.set(f.name, tick);
+  }
+
+  const node = h("div", { class: "scroll" }, h("table", { class: "assump" },
+    h("thead", null, h("tr", null,
+      h("th", { class: "l" }, "Assumption"),
+      h("th", { class: "l" }, "Scenario value"),
+      h("th", { class: "tick" }, `${owner}\u2019s own`),
+      h("th", { class: "l" }, `${owner} value`))),
+    tbody));
+
+  const values = () => {
+    const out = {};
+    for (const f of FIELDS) {
+      if (!ticks.get(f.name).checked) continue;
+      out[f.name] = read(f, controls.get(f.name));
+    }
+    return out;
+  };
+
+  return {
+    node,
+    values,
+    /** [{label, from, to}] for every ticked setting whose value actually moved. */
+    changed() {
+      const out = [];
+      for (const f of FIELDS) {
+        if (!ticks.get(f.name).checked) continue;
+        let v;
+        try { v = read(f, controls.get(f.name)); } catch { continue; }
+        if (String(v) === String(base[f.name] === undefined ? null : base[f.name])) continue;
+        out.push({ name: f.name, label: f.label,
+                   from: valueText(f, base[f.name]) || "blank",
+                   to: valueText(f, v) || "blank" });
+      }
+      return out;
+    },
+    /** The names of the ticked settings, whether or not their value moved. */
+    ticked() {
+      return FIELDS.filter((f) => ticks.get(f.name).checked).map((f) => f.name);
     },
   };
 }

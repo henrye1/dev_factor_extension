@@ -5,7 +5,7 @@ import { h, clear, toast, reportError, fmt, dataTable, tabs, columnsToRows, blan
          checkChip, card, btn, iconBtn, statusPill, kvGrid, notice, lgdSplit, icon, segmented } from "./ui.js";
 import { lgdRail } from "./rail.js";
 import { lineChart, COLORS } from "./chart.js";
-import { FIELDS, fieldSet, fieldText, formContext, paramForm } from "./params.js";
+import { FIELDS, fieldSet, fieldText, formContext, overrideTable } from "./params.js";
 import { helpButton } from "./help.js";
 import { assistantEnabled, assistantPanel } from "./assistant.js";
 
@@ -144,44 +144,114 @@ export async function zipView(pid, did, sid, ctx) {
   // the hints quote this zip's own defaults, so "blank" names a figure rather than a policy
   const formCtx = formContext([dataset, ...project.datasets.filter((d) => d.id !== did)]);
   if (!formCtx.eventTypes.length) formCtx.eventTypes = ["Lifetime", "LifetimeSingle", "TwelveMonthSingle"];
+  // Saving here can touch one zip or every zip under the scenario, and until now the only
+  // thing that said which was the wording on two buttons. The choice is made first, in the
+  // open, with what each one costs counted out beside it.
   const editAssumptions = () => {
-    const form = paramForm(sdetail.params, formCtx, { override });
+    const zips = project.datasets;
+    const tbl = overrideTable(sdetail.params, formCtx, {
+      override, owner: dataset.name, onChange: () => paintFoot(),
+    });
+
+    let scope = "zip";
+    const changedLine = h("span", { class: "lbl grow" });
+    const cta = h("span");
+    const counts = { zip: h("span", { class: "nums" }), all: h("span", { class: "nums" }) };
+
+    // a zip only changes under "the scenario" if it is not already overriding what is written
+    const othersAffected = () => {
+      const names = tbl.ticked();
+      return zips.filter((d) => d.id !== did).filter((d) => {
+        const own = sdetail.overrides[String(d.id)] || {};
+        return names.some((n) => !Object.prototype.hasOwnProperty.call(own, n));
+      }).length;
+    };
+
+    const scopeCard = (key, title, what) => {
+      const card = h("button", { type: "button", role: "radio", class: "scope",
+                                 "aria-checked": String(scope === key),
+                                 onclick: () => { scope = key; paintFoot(); } },
+        h("span", { class: "hd" }, icon(scope === key ? "radio_button_checked" : "radio_button_unchecked"), title),
+        h("span", { class: "what" }, what),
+        counts[key]);
+      return card;
+    };
+    const zipCard = scopeCard("zip", `This zip only \u00b7 ${dataset.name}`,
+      `Saves the ticked values as ${dataset.name} overrides. The scenario is unchanged.`);
+    const allCard = scopeCard("all", `The scenario \u00b7 all ${zips.length} zip${zips.length === 1 ? "" : "s"}`,
+      `Rewrites \u201c${scenario.name}\u201d for every zip. Overrides on other zips are kept.`);
+
+    const paintFoot = () => {
+      for (const [key, el] of [["zip", zipCard], ["all", allCard]]) {
+        el.setAttribute("aria-checked", String(scope === key));
+        const ico = el.querySelector(".hd svg");
+        if (ico) ico.replaceWith(icon(scope === key ? "radio_button_checked" : "radio_button_unchecked"));
+      }
+      const others = othersAffected();
+      clear(counts.zip).append(
+        h("span", null, h("b", null, "1"), " result re-runs"),
+        h("span", null, h("b", null, "0"), " other zips touched"));
+      clear(counts.all).append(
+        h("span", null, h("b", null, String(zips.length)), ` result${zips.length === 1 ? "" : "s"} re-run`),
+        h("span", { class: others ? "warn" : "" }, h("b", null, String(others)),
+          ` other zip${others === 1 ? "" : "s"} change${others === 1 ? "s" : ""}`));
+      const diff = tbl.changed();
+      changedLine.textContent = diff.length
+        ? "Changed: " + diff.map((d) => `${d.label} ${d.from} \u2192 ${d.to}`).join(", ")
+        : "Nothing changed yet.";
+      cta.textContent = scope === "zip"
+        ? `Save for ${dataset.name} and run 1`
+        : `Save the scenario and run ${zips.length}`;
+    };
+
     const runAfter = async (datasetId) => {
       const out = await api.post(`/projects/${pid}/scenarios/${sid}/run`, datasetId ? { dataset_id: datasetId } : {});
       const bad = out.filter((o) => o.status === "error");
-      toast(bad.length ? `Saved. ${bad.length} of ${out.length} zip(s) failed: ${bad[0].error}` : `Saved and run (${out.length} zip${out.length === 1 ? "" : "s"})`, bad.length > 0);
+      toast(bad.length ? `Saved. ${bad.length} of ${out.length} zip(s) failed: ${bad[0].error}`
+                       : `Saved and run (${out.length} zip${out.length === 1 ? "" : "s"})`, bad.length > 0);
       ctx.route();
     };
+
+    const save = async () => {
+      let values;
+      try { values = tbl.values(); } catch (err) { toast(err.message, true); return; }
+      if (scope === "all") {
+        if (!Object.keys(values).length) { toast("Tick at least one assumption", true); return; }
+        await api.put(`/projects/${pid}/scenarios/${sid}`, { params: { ...sdetail.params, ...values } });
+        // what this zip now shares with the scenario is no longer a departure from it
+        const rest = Object.fromEntries(Object.entries(override).filter(([k]) => !(k in values)));
+        if (Object.keys(rest).length !== Object.keys(override).length) {
+          await api.put(`/projects/${pid}/scenarios/${sid}/overrides/${did}`, { params: rest });
+        }
+        await runAfter(null);
+      } else {
+        await api.put(`/projects/${pid}/scenarios/${sid}/overrides/${did}`, { params: values });
+        await runAfter(did);
+      }
+    };
+
     openDialog({
-      title: `Assumptions for ${dataset.name} under ${scenario.name}`, wide: true,
-      body: h("div", null,
-        h("p", { class: "muted" }, "Tick an assumption to give this zip its own value; unticked ones follow the scenario. " +
-          "Save for this zip keeps every other zip as it is. Save for all zips writes the ticked values into the scenario itself."),
-        form.node),
-      actions: [{ label: "Cancel" }, {
-        label: "Save for all zips and run",
-        run: async () => {
-          let values;
-          try { values = form.values(); } catch (err) { toast(err.message, true); return true; }
-          if (!Object.keys(values).length) { toast("Tick at least one assumption", true); return true; }
-          await api.put(`/projects/${pid}/scenarios/${sid}`, { params: { ...sdetail.params, ...values } });
-          const rest = Object.fromEntries(Object.entries(override).filter(([k]) => !(k in values)));
-          if (Object.keys(rest).length !== Object.keys(override).length) {
-            await api.put(`/projects/${pid}/scenarios/${sid}/overrides/${did}`, { params: rest });
-          }
-          await runAfter(null);
-        },
-      }, {
-        label: "Save for this zip and run", kind: "primary",
-        run: async () => {
-          let values;
-          try { values = form.values(); } catch (err) { toast(err.message, true); return true; }
-          await api.put(`/projects/${pid}/scenarios/${sid}/overrides/${did}`, { params: values });
-          await runAfter(did);
-        },
-      }],
+      over: `${dataset.name} \u00b7 ${scenario.name}`,
+      title: "Edit assumptions",
+      wide: true, cls: "assumpdlg",
+      body: tbl.node,
+      foot: ({ close }) => {
+        const saveBtn = btn("", { kind: "primary", ico: "play_arrow" });
+        saveBtn.append(cta);
+        saveBtn.addEventListener("click", async () => {
+          saveBtn.disabled = true;
+          try { await save(); close(); } catch (err) { reportError(err); saveBtn.disabled = false; }
+        });
+        return h("div", { class: "foot scopefoot" },
+          h("div", { class: "over" }, "Apply to"),
+          h("div", { class: "scopes", role: "radiogroup", "aria-label": "Apply to" }, zipCard, allCard),
+          h("div", { class: "row2" }, changedLine,
+            btn("Cancel", { kind: "ghost", onclick: close }), saveBtn));
+      },
     });
+    paintFoot();
   };
+
   const nOverride = Object.keys(override).length;
   // The ten settings as the summit's first column: one per line, values this zip sets for
   // itself tinted, every one with its help.

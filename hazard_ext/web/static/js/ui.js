@@ -244,8 +244,9 @@ export function reportError(err) {
 }
 
 // ------------------------------------------------------------------ dialogs
-export function openDialog({ title, body, actions, wide = false }) {
-  const dlg = h("dialog", { class: wide ? "wide" : "" });
+export function openDialog({ title, over = "", body, actions = [], foot: footOf = null,
+                             wide = false, cls = "" }) {
+  const dlg = h("dialog", { class: [wide ? "wide" : "", cls].filter(Boolean).join(" ") });
   const foot = h("div", { class: "foot" });
   const close = () => { dlg.close(); dlg.remove(); };
   for (const a of actions) {
@@ -264,8 +265,13 @@ export function openDialog({ title, body, actions, wide = false }) {
     });
     foot.append(btn);
   }
-  dlg.append(h("div", { class: "card-h" }, h("h2", null, title)),
-             h("div", { class: "card-b" }, body), foot);
+  dlg.append(
+    h("div", { class: "card-h" },
+      h("div", null, over ? h("div", { class: "over" }, over) : null, h("h2", null, title)),
+      h("button", { class: "ib x", type: "button", "aria-label": "Close", onclick: close }, icon("close"))),
+    h("div", { class: "card-b" }, body),
+    // a caller that needs more than a row of buttons builds the whole foot itself
+    footOf ? footOf({ close }) : foot);
   dlg.addEventListener("cancel", () => dlg.remove());
   document.body.append(dlg);
   dlg.showModal();

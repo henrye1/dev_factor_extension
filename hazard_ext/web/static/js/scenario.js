@@ -3,7 +3,7 @@
 import { api } from "./api.js";
 import { h, toast, reportError, openDialog, confirmDialog, field, dataTable, btn, iconBtn,
          icon, card } from "./ui.js";
-import { FIELDS, fieldSet, formContext, paramForm, valueText } from "./params.js";
+import { FIELDS, fieldSet, formContext, overrideTable, paramForm, valueText } from "./params.js";
 
 export async function scenarioView(pid, sid, ctx) {
   const [project, scenario, matrix] = await Promise.all([
@@ -47,13 +47,11 @@ export async function scenarioView(pid, sid, ctx) {
   const overridden = project.datasets.filter((d) => Object.keys(overrideOf(d)).length);
 
   const editOverride = (d) => {
-    const of = paramForm(scenario.params, formCtx, { override: overrideOf(d) });
+    const of = overrideTable(scenario.params, formCtx, { override: overrideOf(d), owner: d.name });
     openDialog({
-      title: `Own values for ${d.name}`, wide: true,
-      body: h("div", null,
-        h("p", { class: "muted" }, "Tick a setting to give this zip its own value for it. " +
-          "Everything unticked follows the scenario."),
-        of.node),
+      over: `${d.name} · ${scenario.name}`,
+      title: "Own values for this zip", wide: true, cls: "assumpdlg",
+      body: of.node,
       actions: [{ label: "Cancel" }, {
         label: "Save own values", kind: "primary",
         run: async () => {
@@ -89,7 +87,7 @@ export async function scenarioView(pid, sid, ctx) {
 
   // One column per setting, so a row reads as the departure it is: a dot where the zip follows
   // the scenario, the zip's own figure where it does not.
-  const overrideTable = overridden.length ? dataTable([
+  const departures = overridden.length ? dataTable([
     { label: "Zip", key: "name", num: false, fz: true,
       fmt: (v, d) => h("a", { href: `#/p/${pid}/zip/${d.id}/${sid}` }, v) },
     ...FIELDS.map((f) => ({
@@ -133,7 +131,7 @@ export async function scenarioView(pid, sid, ctx) {
         actions: canEdit ? [btn("Add override", { ico: "add", onclick: addOverride })] : [],
         cls: "flat",
         body: nZips
-          ? h("div", null, overrideTable ? h("div", { class: "scroll" }, overrideTable) : null,
+          ? h("div", null, departures ? h("div", { class: "scroll" }, departures) : null,
               h("div", { class: "card-b" }, overrideFoot))
           : h("div", { class: "card-b" },
               h("p", { class: "empty" }, "Upload zips on the project page to give them their own values here.")),

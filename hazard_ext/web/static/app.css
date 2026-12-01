@@ -254,6 +254,51 @@ label { display: block; font-size: 12px; color: #4a4a55; font-weight: 600; margi
 .row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
 .row > .field { flex: 1; min-width: 160px; }
 
+/* edit assumptions -------------------------------------------------------- */
+dialog .card-h { align-items: flex-start; }
+dialog .card-h .ib.x { margin-left: auto; }
+.assumpdlg .card-b { padding: 0 20px; }
+.assumpdlg table.assump { width: 100%; border-collapse: collapse; font-size: 13px; }
+.assumpdlg .assump th { font-size: 12px; font-weight: 600; color: #4a4a55; text-align: right;
+                        padding: 10px; background: #f4f5fa; border-bottom: 1px solid #dbe3f1;
+                        position: sticky; top: 0; z-index: 1; white-space: nowrap; }
+.assumpdlg .assump th.l, .assumpdlg .assump td.l { text-align: left; }
+.assumpdlg .assump td { padding: 7px 10px; border-bottom: 1px solid #f2f2f2; }
+.assumpdlg .assump td.nm { font-weight: 600; white-space: nowrap; }
+.assumpdlg .assump th.tick, .assumpdlg .assump td.tick { text-align: center; width: 110px; }
+.assumpdlg .assump td.tick input { width: 16px; height: 16px; accent-color: #0b188f; margin: 0; }
+.assumpdlg .assump td.ownval { width: 240px; }
+.assumpdlg .assump td.ownval input, .assumpdlg .assump td.ownval select { height: 30px; font-weight: 700; }
+/* a row this zip departs on is tinted, as it is everywhere else the departure is shown */
+.assumpdlg .assump tr.own td { background: #e2e3f2; border-bottom-color: #d2d4ea; }
+.assumpdlg .assump tr.own td.ownval input, .assumpdlg .assump tr.own td.ownval select {
+  border-color: #0b188f; }
+.assumpdlg .grouprow td { background: #f9faf9; padding-top: 10px; border-bottom: 0; }
+.assumpdlg .grouprow .gn { text-transform: none; letter-spacing: 0; font-weight: 500;
+                           font-size: 12px; color: #707070; }
+.assumpdlg .grouprow .over { display: inline; }
+.assumpdlg .seg.wide { display: flex; width: 100%; }
+.assumpdlg .seg.wide button { flex: 1; justify-content: center; gap: 4px; font-size: 11px; }
+
+/* which zips a save touches, chosen before it happens rather than read off a button label */
+dialog .foot.scopefoot { display: flex; flex-direction: column; flex-wrap: nowrap;
+                         gap: 12px; align-items: stretch; justify-content: flex-start;
+                         background: #f9faf9; }
+.scopes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+          gap: 12px; align-items: start; }
+.scope { display: flex; flex-direction: column; gap: 6px; text-align: left; font: inherit;
+         padding: 13px 15px; border-radius: 5px; cursor: pointer; background: #fff;
+         border: 1px solid #b6badd; color: #020205; }
+.scope[aria-checked="true"] { border: 2px solid #0b188f; padding: 12px 14px; }
+.scope .hd { display: flex; gap: 8px; align-items: center; font-weight: 700; font-size: 14px;
+             color: #0b188f; }
+.scope .what { font-size: 13px; color: #4a4a55; }
+.scope .nums { display: flex; gap: 16px; font-size: 13px; flex-wrap: wrap; }
+.scope .nums .warn { color: #856404; background: none; border: 0; }
+.scopefoot .row2 { display: flex; gap: 8px; justify-content: flex-end; align-items: center;
+                   flex-wrap: wrap; }
+.scopefoot .row2 .grow { margin-right: auto; flex: 1; min-width: 0; }
+
 /* members and curves ------------------------------------------------------ */
 /* an index down the side, like help, because four sections is enough to lose your place in */
 .sidepage { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
