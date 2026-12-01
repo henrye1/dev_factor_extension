@@ -1,11 +1,16 @@
 // Help text for every assumption and tail shape. Edit the entries here; the help icons, the
 // help panel and the Help page all read from this file.
 
-import { h, openDialog } from "./ui.js";
+import { h, clear, openDialog, card } from "./ui.js";
+import { FIELDS } from "./params.js";
+import { COLORS } from "./chart.js";
 
 export const SHAPE_HELP = {
   exp: {
     title: "Exponential decay",
+    short: "Exponential", letters: "\u03bb", color: COLORS.exp,
+    formula: "s(b) = e^(\u2212\u03bbb)",
+    brief: "Constant monthly decay. The lightest tail; half-life = ln 2 / \u03bb.",
     text: [
       "The tail shape is s(b) = e^(−λb), where b is the month since default. Each month the recovery rate falls by the same proportion, so the tail has a constant half-life of ln 2 ÷ λ months.",
       "λ is fitted on TermStep 1, from the fit start to that row's last credible bucket, by the workbook's LM_FIT macro: a coarse grid over ln λ, then sixty Levenberg–Marquardt steps minimising Σ w × (level × s(b) − RecoveryPct)², each point weighted by b ÷ mean(b) so later months count more. The level is solved exactly at every trial point, so only λ is searched, inside the macro's own range of ln 0.0001 to ln 2.",
@@ -15,6 +20,9 @@ export const SHAPE_HELP = {
   },
   logn: {
     title: "Log-normal",
+    short: "Log-normal", letters: "\u03bc \u03c3", color: COLORS.logn,
+    formula: "s(b) = (1/b)\u00b7exp(\u2212(ln b \u2212 \u03bc)\u00b2 / (2\u03c3\u00b2))",
+    brief: "Rises to a peak, then falls. \u03bc sets the peak month, \u03c3 its spread.",
     text: [
       "The tail shape is s(b) = (1/b) × exp(−(ln b − μ)² ÷ (2σ²)): the log-normal density in the month number, the same functional form as the client's industry recovery curves. Recoveries rise to a peak at month exp(μ − σ²) and then decay, more slowly than the exponential and with a heavier tail the larger σ is.",
       "μ and ln σ are fitted on the same points and with the same weighted Levenberg–Marquardt search as λ, inside the macro's ranges: μ from −5 to 15 and σ from 0.05 to 8.",
@@ -24,6 +32,9 @@ export const SHAPE_HELP = {
   },
   ll: {
     title: "Log-logistic",
+    short: "Log-logistic", letters: "\u03b1 \u03b2", color: COLORS.ll,
+    formula: "s(b) = (b/\u03b1)^(\u03b2\u22121) / (1 + (b/\u03b1)^\u03b2)\u00b2",
+    brief: "Peaked like log-normal, with a heavier tail. The heaviest of the three.",
     text: [
       "The tail shape is s(b) = (b/α)^(β−1) ÷ (1 + (b/α)^β)². It rises to a peak and then decays as a power of b, so it is the heaviest of the three in the far tail.",
       "ln α and ln β are fitted on the same points and with the same weighted Levenberg–Marquardt search as the other shapes, inside the macro's ranges: α from 1 to 3000 and β from 1 to 20. With β above 1 the peak sits at α × ((β − 1) ÷ (β + 1))^(1/β); at β = 1 the shape decays from month one and there is no interior peak.",
@@ -201,23 +212,95 @@ export function helpButton(name) {
   }, "?");
 }
 
-// The full help page (#/help).
+// The glossary the reference page lists. Each term is a line a reader can scan; the article
+// behind it is the same one the ? icon beside the field opens, so there is one text, not two.
+const GLOSSARY = [
+  ["TermStep", "How many months an account has been in default when you value it. TermStep 1 is the first month.", "termstep"],
+  ["Bucket / month", "A month after default in which cash is collected. An account at TermStep 12 can only collect from bucket 12 on.", "termstep"],
+  ["RecoveryPct", "Cash collected in a bucket as a share of the balance at that TermStep. Always drawn on a log axis.", "termstep"],
+  ["Last credible bucket", "The last month with enough exposure behind it to be trusted. Past it, observed data is replaced by the fitted curve.", "credible"],
+  ["Anchor window", "The last W credible months. Their observed recoveries set the level the fitted shape is scaled to.", "credible"],
+  ["Tail shape", "One of three fitted curves. All three are always fitted; one is selected.", "shape"],
+  ["Vintage", "A month in which a batch of accounts defaulted. A scenario can keep only the last N years.", "vintages"],
+  ["How LGD is built", "Observed months to the last credible bucket, the fitted tail after it, discounted and weighted by exposure.", "lgd"],
+];
+
+// the index quotes no project, so the hints that name a zip's own defaults speak generally
+const PLAIN = {
+  eventTypes: ["Lifetime"],
+  rateDefault: "the rate in the file",
+  rateFrom: "that zip",
+  monthDefault: "the last month in the data",
+};
+
+/** One row of a definition list: the term, what it means, and optionally its default. */
+function defRow(term, body, right, onclick) {
+  return h("div", { class: "defrow" + (right ? " has-default" : "") },
+    h("dt", null, onclick
+      ? h("button", { type: "button", class: "link", onclick }, term)
+      : term),
+    h("dd", null, body),
+    right ? h("dd", { class: "def" }, right) : null);
+}
+
+// The full help page (#/help): an index, not an essay. Every line opens the article behind it.
 export function helpPage() {
-  const section = (title, items, render) => h("section", { class: "block" }, h("h2", null, title), items.map(render));
-  const shapes = section("The three tail shapes", SHAPE_KEYS, (k) => h("div", { class: "helpitem", id: "shape_" + k },
-    h("h3", null, SHAPE_HELP[k].title), paragraphs(SHAPE_HELP[k].text)));
-  const concepts = section("How the calculation works", Object.keys(CONCEPT_HELP), (k) => h("div", { class: "helpitem", id: k },
-    h("h3", null, CONCEPT_HELP[k].title), paragraphs(CONCEPT_HELP[k].text)));
-  const params = section("Every assumption in a scenario", Object.keys(PARAM_HELP), (k) => h("div", { class: "helpitem", id: k },
-    h("h3", null, PARAM_HELP[k].title),
-    h("p", null, PARAM_HELP[k].what),
-    h("p", null, h("b", null, "Default: "), PARAM_HELP[k].def),
-    h("p", null, h("b", null, "Changing it: "), PARAM_HELP[k].effect)));
+  const shapeCards = h("div", { class: "shapecards" }, SHAPE_KEYS.map((k) => {
+    const s = SHAPE_HELP[k];
+    const sw = h("span", { class: "sw" });
+    sw.style.background = s.color;
+    return h("article", { class: "card", id: "shape_" + k },
+      h("div", { class: "card-h" },
+        h("h3", null, sw, " ",
+          h("button", { type: "button", class: "link", onclick: () => openHelp("shape_" + k) }, s.short)),
+        h("span", { class: "acts note" }, s.letters)),
+      h("div", { class: "card-b" },
+        h("code", { class: "formula" }, s.formula),
+        h("p", { class: "mut" }, s.brief)));
+  }));
+
+  const conceptRows = GLOSSARY.map(([term, brief, key]) =>
+    defRow(term, brief, null, () => openHelp(key)));
+
+  const paramRows = FIELDS.map((f) => {
+    const brief = f.brief || (typeof f.hint === "function" ? f.hint(PLAIN) : f.hint);
+    return defRow(f.label, brief, f.def ? "default " + f.def : null, () => openHelp(f.name));
+  });
+
+  // the index, and a box that hides the lines that do not match what is typed
+  const search = h("input", { type: "search", class: "inp", placeholder: "Search help", "aria-label": "Search help" });
+  const nav = h("nav", { class: "helpnav", "aria-label": "Help index" });
+  const link = (label, key) => h("button", { type: "button", class: "link", onclick: () => openHelp(key) }, label);
+  const rebuild = () => {
+    const q = search.value.trim().toLowerCase();
+    const hit = (t) => !q || t.toLowerCase().includes(q);
+    clear(nav);
+    nav.append(h("div", { class: "over" }, "Tail shapes"),
+      ...SHAPE_KEYS.filter((k) => hit(SHAPE_HELP[k].short)).map((k) => link(SHAPE_HELP[k].short, "shape_" + k)),
+      h("div", { class: "over" }, "Concepts"),
+      ...GLOSSARY.filter(([t]) => hit(t)).map(([t, , key]) => link(t, key)),
+      h("div", { class: "over" }, "Assumptions"),
+      ...FIELDS.filter((f) => hit(f.label)).map((f) => link(f.label, f.name)));
+    for (const row of [...conceptRows, ...paramRows]) {
+      row.hidden = !(hit(row.firstChild.textContent) || hit(row.children[1].textContent));
+    }
+    for (const c of shapeCards.children) c.hidden = !hit(c.textContent);
+  };
+  search.addEventListener("input", rebuild);
+  rebuild();
+
   return {
     trail: [{ label: "Projects", href: "#/projects" }, { label: "Help" }],
-    node: h("div", { class: "page helppage" },
-      h("div", { class: "pagehead" }, h("div", null, h("h1", null, "Help"),
-        h("div", { class: "sub" }, "What each scenario assumption does, how the three tail shapes differ, and how the LGD is put together. The same text appears behind every ? icon in the app."))),
-      shapes, concepts, params),
+    node: h("div", { class: "helppage" },
+      h("div", { class: "helpside" }, search, nav),
+      h("div", { class: "helpmain" },
+        h("div", null, h("h1", null, "Reference"),
+          h("p", { class: "mut" }, "Every entry here also opens from the ? beside its field. " +
+            "Terms match the workbook so a figure can be tied back to its cell.")),
+        h("section", null, h("h2", { class: "secttl" }, "Tail shapes"), shapeCards),
+        card({ title: "Concepts", cls: "flat",
+               body: h("dl", { class: "deflist" }, conceptRows) }),
+        card({ title: "Assumptions", note: "The ten fields of a scenario", cls: "flat",
+               body: h("dl", { class: "deflist wide" }, paramRows) }))),
   };
 }

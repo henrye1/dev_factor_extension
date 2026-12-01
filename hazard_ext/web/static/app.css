@@ -526,8 +526,38 @@ dialog .foot { display: flex; gap: 8px; justify-content: flex-end; padding: 12px
 .signin form .btn { align-self: flex-start; }
 
 /* help */
-.helppage .helpitem { padding: 14px 0; border-bottom: 1px solid #f2f2f2; }
-.helppage .helpitem:last-child { border-bottom: 0; }
+/* help ------------------------------------------------------------------- */
+/* an index beside the reference, not above it: the list stays put while the page scrolls */
+.helppage { display: flex; gap: 24px; align-items: flex-start; flex-wrap: wrap; }
+.helpside { flex: 0 1 220px; position: sticky; top: 20px; }
+.helpmain { flex: 999 1 720px; min-width: 0; display: flex; flex-direction: column; gap: 24px; }
+.helpmain > div > p { margin: 4px 0 0; max-width: 78ch; }
+.helpnav { display: flex; flex-direction: column; align-items: flex-start; }
+.helpnav .over { margin: 10px 0 4px; }
+.helpnav button.link { padding: 3px 0; font-size: 14px; font-weight: 500; text-align: left; }
+.secttl { margin: 0 0 10px; font-size: 22px; font-weight: 700; color: #0b188f; }
+.shapecards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+.shapecards .card-b { display: flex; flex-direction: column; gap: 6px; }
+.shapecards .card-h h3 button.link { font-size: 15px; font-weight: 700; color: #020205; }
+.formula { font-family: inherit; font-weight: 600; font-size: 15px; }
+.shapecards p { margin: 0; color: #4a4a55; }
+
+/* term, what it means, and what it is unless you say otherwise */
+.deflist { margin: 0; padding: 4px 15px 15px; }
+.defrow { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 16px;
+          padding: 10px 0; border-bottom: 1px solid #f2f2f2; }
+.deflist.wide .defrow.has-default { grid-template-columns: 180px minmax(0, 1fr) 140px; }
+.defrow[hidden] { display: none; }
+.defrow:last-child { border-bottom: 0; }
+.defrow dt { font-weight: 700; }
+.defrow dt button.link { font-weight: 700; color: #020205; text-align: left; }
+.defrow dt button.link:hover { color: #0b188f; }
+.defrow dd { margin: 0; color: #4a4a55; max-width: 78ch; }
+.defrow dd.def { text-align: right; font-size: 12px; color: #707070; font-weight: 500; }
+@media (max-width: 700px) {
+  .defrow, .deflist.wide .defrow.has-default { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .defrow dd.def { text-align: left; }
+}
 .helpbody p { margin-bottom: .6rem; }
 .helplink { margin-top: .4rem; }
 
