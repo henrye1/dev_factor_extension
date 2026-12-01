@@ -153,6 +153,19 @@ label { display: block; font-size: 12px; color: #4a4a55; font-weight: 600; margi
 .row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
 .row > .field { flex: 1; min-width: 160px; }
 
+/* users ------------------------------------------------------------------ */
+/* three boxes and the button that uses them, on one line */
+.makeuser { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+            gap: 16px; align-items: end; }
+.makeuser .field label { white-space: nowrap; }
+.who { display: inline-flex; gap: 8px; align-items: center; }
+/* a deactivated account is still listed, but it is not a live account */
+tr.off td { color: #707070; }
+tr.off td.fz { color: #707070; }
+.btn.ghost.danger { color: #d20101; border-color: transparent; background: none; }
+.btn.ghost.danger:hover { color: #a40000; }
+@media (max-width: 820px) { .makeuser { grid-template-columns: minmax(0, 1fr); } }
+
 /* scenario editor ------------------------------------------------------- */
 /* name takes a line's worth, the description the rest: they are not equal fields */
 .namerow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 20px; }

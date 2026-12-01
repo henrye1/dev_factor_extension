@@ -2,7 +2,7 @@
 
 import { api, setSignedOutHandler } from "./api.js";
 import { h, clear, toast, reportError, openDialog, field, fmt, dataTable, beginBusy,
-         btn, card, icon, pill, notice } from "./ui.js";
+         btn, card, icon, iconBtn, menu, menuItems, pill, notice } from "./ui.js";
 import { projectView } from "./project.js";
 import { zipView } from "./zip.js";
 import { scenarioView } from "./scenario.js";
@@ -150,60 +150,83 @@ async function projectsView() {
 }
 
 // -------------------------------------------------------------------- admin
+// Accounts are made here and nowhere else. The form is on the page rather than behind a
+// dialog because making one is the whole reason to be on it.
 async function adminView() {
   const users = await api.get("/admin/users");
   const refresh = () => route();
-  const create = () => {
-    const email = h("input", { type: "email" });
-    const name = h("input", { type: "text" });
-    const pass = h("input", { type: "text", autocomplete: "off" });
-    const admin = h("input", { type: "checkbox" });
-    openDialog({
-      title: "New user",
-      body: h("div", null, field("Email", email), field("Name", name),
-        field("Initial password", pass, "At least 10 characters. Give it to the user; they can change it after signing in."),
-        h("label", null, admin, " Administrator (can manage users and see every project)")),
-      actions: [{ label: "Cancel" }, {
-        label: "Create user", kind: "primary",
-        run: async () => {
-          await api.post("/admin/users", { email: email.value, name: name.value, password: pass.value, is_admin: admin.checked });
-          toast("User created");
-          refresh();
-        },
-      }],
-    });
+
+  const name = h("input", { type: "text", autocomplete: "off" });
+  const email = h("input", { type: "email", autocomplete: "off" });
+  const pass = h("input", { type: "text", autocomplete: "off" });
+  const makeBtn = btn("Create", { kind: "primary", ico: "person_add" });
+  const create = async () => {
+    makeBtn.disabled = true;
+    try {
+      await api.post("/admin/users", { email: email.value, name: name.value, password: pass.value });
+      toast("Account created. Give them the temporary password; they can change it after signing in.");
+      refresh();
+    } catch (err) { reportError(err); makeBtn.disabled = false; }
   };
+  makeBtn.addEventListener("click", create);
+
   const patch = async (u, body, done) => {
     try { await api.patch(`/admin/users/${u.id}`, body); toast(done); refresh(); } catch (err) { reportError(err); }
   };
   const reset = (u) => {
-    const pass = h("input", { type: "text", autocomplete: "off" });
+    const next = h("input", { type: "text", autocomplete: "off" });
     openDialog({
-      title: `Reset password for ${u.email}`,
-      body: field("New password", pass, "At least 10 characters. The user is signed out everywhere."),
+      title: `Reset the password for ${u.name || u.email}`,
+      body: field("New password", next, "At least 10 characters. Give it to them; they are signed out everywhere."),
       actions: [{ label: "Cancel" }, { label: "Reset password", kind: "primary",
-        run: async () => { await api.patch(`/admin/users/${u.id}`, { password: pass.value }); toast("Password reset"); } }],
+        run: async () => { await api.patch(`/admin/users/${u.id}`, { password: next.value }); toast("Password reset"); } }],
     });
   };
+
+  // One chip per account saying the only thing an administrator needs to decide from:
+  // whether the person can sign in right now, and if not, why not.
+  const status = (u) => {
+    if (!u.is_active) return pill("Deactivated", "draft");
+    if (u.locked) return pill(`Locked \u00b7 ${u.failures} failure${u.failures === 1 ? "" : "s"}`, "stale");
+    return pill("Active", "ready");
+  };
+
+  // the API refuses to deactivate the last active administrator, so do not offer it
+  const admins = users.filter((u) => u.is_admin && u.is_active).length;
+  const canDeactivate = (u) => !(u.is_admin && u.is_active && admins === 1);
   const table = dataTable([
-    { label: "Email", key: "email" },
-    { label: "Name", key: "name" },
-    { label: "Administrator", key: "is_admin", fmt: (v) => (v ? "Yes" : "No") },
-    { label: "Status", key: "is_active", fmt: (v) => h("span", { class: "chip " + (v ? "ok" : "error") }, v ? "Active" : "Deactivated") },
-    { label: "Created", key: "created_at", fmt: fmt.date },
-    { label: "", key: "id", fmt: (_, u) => h("div", { class: "actions" },
-        h("button", { type: "button", onclick: () => reset(u) }, "Reset password"),
-        h("button", { type: "button", onclick: () => patch(u, { is_admin: !u.is_admin }, "Updated") }, u.is_admin ? "Remove administrator" : "Make administrator"),
-        h("button", { type: "button", class: u.is_active ? "danger" : "", onclick: () => patch(u, { is_active: !u.is_active }, u.is_active ? "Deactivated" : "Reactivated") },
-          u.is_active ? "Deactivate" : "Reactivate")) },
-  ], users, { plain: true });
+    { label: "Name", key: "name", num: false, fz: true, fmt: (v, u) => h("span", { class: "who" },
+        v || h("span", { class: "mut" }, "\u2014"), u.is_admin ? pill("Admin", "info") : null) },
+    { label: "Email", key: "email", num: false },
+    { label: "Status", key: "id", num: false, fmt: (_, u) => status(u) },
+    { label: "Last sign-in", key: "last_sign_in", num: false,
+      fmt: (v) => (v ? fmt.day(v) : h("span", { class: "mut" }, "never")) },
+    { label: "Projects", key: "projects" },
+    { label: "", key: "id", fmt: (_, u) => h("div", { class: "rowacts" },
+        u.is_active ? btn("Reset password", { kind: "ghost", onclick: () => reset(u) }) : null,
+        u.is_active
+          ? (canDeactivate(u)
+              ? btn("Deactivate", { kind: "ghost danger", onclick: () => patch(u, { is_active: false }, "Deactivated") })
+              : null)
+          : btn("Reactivate", { kind: "ghost", onclick: () => patch(u, { is_active: true }, "Reactivated") }),
+        iconBtn("more_horiz", { title: `More for ${u.name || u.email}`,
+          onclick: (ev) => menu(ev.currentTarget, menuItems([
+            { label: u.is_admin ? "Remove administrator" : "Make administrator", ico: "verified",
+              onclick: () => patch(u, { is_admin: !u.is_admin }, "Updated") },
+          ]), { align: "right", width: 220 }) })) },
+  ], users, { plain: true, rowClass: (u) => (u.is_active ? "" : "off") });
+
   return {
     trail: [{ label: "Projects", href: "#/projects" }, { label: "Users" }],
-    node: h("div", { class: "page" },
+    node: h("div", { class: "page narrow" },
       h("div", { class: "pagehead" },
-        h("div", null, h("h1", null, "Users"), h("div", { class: "sub" }, "Accounts are created here. Project owners then add users to their projects.")),
-        h("div", { class: "actions" }, btn("New user", { kind: "primary", ico: "person_add", onclick: create }))),
-      h("section", { class: "block" }, table)),
+        h("div", null, h("div", { class: "over" }, "Site administration"), h("h1", null, "Users"))),
+      card({ title: "Create account",
+             body: h("div", { class: "makeuser" },
+               field("Name", name), field("Email", email),
+               field("Temporary password", Object.assign(pass, { title: "At least 10 characters" })),
+               h("div", { class: "field" }, h("label", null, "\u00a0"), makeBtn)) }),
+      card({ cls: "flat", body: table })),
   };
 }
 

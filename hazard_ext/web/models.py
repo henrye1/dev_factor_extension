@@ -41,6 +41,9 @@ class User(Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     session_version: Mapped[int] = mapped_column(Integer, default=0)   # raised on sign-out
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # null until the account is first used: an administrator's main question about a dormant
+    # account is whether anyone has ever signed in with it
+    last_sign_in: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), default=None)
 
 
 class Project(Base):

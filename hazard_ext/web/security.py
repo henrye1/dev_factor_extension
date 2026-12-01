@@ -97,3 +97,10 @@ class LoginThrottle:
 
     def reset(self, key: str) -> None:
         self._fails.pop(key[:400], None)
+
+    def failures(self, key: str) -> int:
+        """Recent failures for a key, without creating an entry for one that has none."""
+        key = key[:400]
+        if key not in self._fails:
+            return 0
+        return len(self._trim(key, time.monotonic()))

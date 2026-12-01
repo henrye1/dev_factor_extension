@@ -9,15 +9,17 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..deps import csrf_guard, current_user, get_db, require_admin
-from ..models import iso, User
+from ..models import iso, utcnow, ProjectMember, User
 from ..security import COOKIE_NAME, hash_password, password_problem, verify_password
 
 router = APIRouter(prefix="/api", dependencies=[Depends(csrf_guard)])
 
 
-def user_out(u: User) -> dict:
+def user_out(u: User, *, projects: int = 0, failures: int = 0, locked: bool = False) -> dict:
     return {"id": u.id, "email": u.email, "name": u.name, "is_admin": u.is_admin,
-            "is_active": u.is_active, "created_at": iso(u.created_at)}
+            "is_active": u.is_active, "created_at": iso(u.created_at),
+            "last_sign_in": iso(u.last_sign_in) if u.last_sign_in else None,
+            "projects": projects, "failures": failures, "locked": locked}
 
 
 def _set_session_cookie(request: Request, response: Response, user: User) -> None:
@@ -58,6 +60,8 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
         addr_throttle.fail(addr_key)
         raise HTTPException(401, "Email or password is incorrect")
     throttle.reset(email_key)
+    user.last_sign_in = utcnow()
+    db.commit()
     _set_session_cookie(request, response, user)
     return user_out(user)
 
@@ -117,8 +121,18 @@ class UserPatch(BaseModel):
 
 
 @router.get("/admin/users")
-def list_users(_: User = Depends(require_admin), db: Session = Depends(get_db)):
-    return [user_out(u) for u in db.execute(select(User).order_by(User.email)).scalars()]
+def list_users(request: Request, _: User = Depends(require_admin), db: Session = Depends(get_db)):
+    users = list(db.execute(select(User).order_by(User.email)).scalars())
+    # one grouped query rather than one per user
+    counts = dict(db.execute(select(ProjectMember.user_id, func.count())
+                             .group_by(ProjectMember.user_id)).all()) if users else {}
+    throttle = request.app.state.throttle
+    out = []
+    for u in users:
+        key = f"email:{u.email}"       # the same key login counts failures against
+        out.append(user_out(u, projects=counts.get(u.id, 0),
+                            failures=throttle.failures(key), locked=throttle.blocked(key)))
+    return out
 
 
 @router.post("/admin/users", status_code=201)
