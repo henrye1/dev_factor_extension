@@ -42,11 +42,14 @@ def curve_rows(db: Session, project_id: int) -> list[dict]:
     for label, row in sorted(applied_curves(db, project_id).items()):
         values = to_face(np.asarray(row.values, dtype=float), row.basis)
         nz = np.nonzero(values > 0)[0]
+        uploader = db.get(User, row.uploaded_by)
         rows.append({
             "label": label, "id": row.id, "kind": "applied", "basis": row.basis,
             "source": "uploaded", "source_filename": row.source_filename,
             "length": int(len(values)), "last_nonzero_t": int(nz[-1] + 1) if nz.size else 0,
             "total": float(values.sum()),
+            # who put it there and when: a curve nobody can account for is a curve nobody trusts
+            "uploaded_at": iso(row.uploaded_at), "uploaded_by_name": (uploader.name or uploader.email) if uploader else "",
         })
     return rows
 

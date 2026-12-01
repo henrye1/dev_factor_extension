@@ -153,6 +153,37 @@ label { display: block; font-size: 12px; color: #4a4a55; font-weight: 600; margi
 .row { display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
 .row > .field { flex: 1; min-width: 160px; }
 
+/* members and curves ------------------------------------------------------ */
+/* an index down the side, like help, because four sections is enough to lose your place in */
+.sidepage { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; }
+.sectnav { flex: 0 1 200px; display: flex; flex-direction: column; gap: 2px; font-size: 14px;
+           position: sticky; top: 20px; }
+.sectnav a { padding: 8px 12px; text-decoration: none; border-radius: 3px; color: #0b188f; }
+.sectnav a:hover { background: #f4f5fa; }
+.sectnav a.on { background: #e2e3f2; font-weight: 700; }
+.sidemain { flex: 999 1 720px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
+
+.cmpbody { display: flex; flex-direction: column; gap: 16px; }
+.cmpctl { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.cmpctl .seg { height: 34px; }
+.cmpctl .seg button { flex: 1; justify-content: center; }
+/* the two small tables under the chart: side by side while there is room for both */
+.twoup { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+         gap: 16px; align-items: start; }
+.twoup .over { margin-bottom: 6px; }
+.rolesel { width: 120px; height: 28px; padding: 0 6px; }
+.who .ln { flex: none; }
+
+.projbody { display: flex; flex-direction: column; gap: 14px; }
+.renamerow { display: flex; gap: 16px; align-items: flex-end; flex-wrap: wrap; }
+.renamerow .field { flex: 1 1 320px; }
+/* the one action on this page that cannot be undone, fenced off from the one that can */
+.dangerrow { display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+             border-top: 1px solid #f8d7da; padding-top: 14px; }
+.dangerrow b { color: #d20101; }
+.dangerrow .lbl { margin: 2px 0 0; font-weight: 500; color: #707070; }
+.dangerrow .grow { flex: 1; min-width: 0; }
+
 /* users ------------------------------------------------------------------ */
 /* three boxes and the button that uses them, on one line */
 .makeuser { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
