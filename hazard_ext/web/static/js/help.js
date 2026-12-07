@@ -163,6 +163,18 @@ export const PARAM_HELP = {
     def: "300.",
     effect: "Raising it adds derived rows at the end of the table; it does not change any observed row. It cannot be beyond MaxBucket, and a Target so far out that the balance factor reaches zero fails the Balance factor at target check.",
   },
+  cred_pct: {
+    title: "Hand-over: full credibility at",
+    what: "The share of TermStep 1's exposure at which an own row is believed on its own. An own row with less exposure is blended towards the derived LGD, by the square root of its share of that threshold, so a thin row cannot swing the curve.",
+    def: "0.10, that is 10% of TermStep 1's exposure.",
+    effect: "Raising it trusts the own rows less and pulls more of the curve towards TermStep 1's rolled-forward shape; lowering it lets thin rows speak for themselves. It changes the Final LGD, not the LGD before the fix.",
+  },
+  ramp: {
+    title: "Hand-over: ramp length",
+    what: "How many TermSteps before the last own row the blend is complete. The ramp weight falls linearly to zero at that row, so the own rows meet the derived rows rather than stepping onto them.",
+    def: "12 TermSteps.",
+    effect: "A longer ramp smooths a bigger jump at the hand-over but reaches further back into rows that have their own data. The isotonic fit afterwards still guarantees the final LGD never falls.",
+  },
 };
 
 function paragraphs(list) {

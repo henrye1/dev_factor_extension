@@ -62,7 +62,7 @@ export function assistantPanel({ pid, view, canApply, onApplied }) {
           const bad = out.filter((o) => o.status === "error");
           note = bad.length ? `Applied and run; ${bad.length} zip(s) failed: ${bad[0].error}` : `Applied and run (${out.length} zip${out.length === 1 ? "" : "s"}).`;
           const ok = out.filter((o) => o.status === "ok");
-          if (ok.length) note += " Selected LGD: " + ok.map((o) => `${o.dataset} ${o.summary.lgd_selected.toFixed(4)}`).join(", ") + ".";
+          if (ok.length) note += " Final LGD: " + ok.map((o) => `${o.dataset} ${(o.summary.lgd_final_avg ?? o.summary.lgd_selected).toFixed(4)}`).join(", ") + ".";
         }
         await api.post(`/projects/${pid}/agent/${logId}/applied`);
         history.push({ role: "user", content: `(The user confirmed the proposal: ${JSON.stringify(p.changes)} on ${p.scenario}${p.zip ? " for " + p.zip : ""}.)` });

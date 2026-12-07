@@ -26,10 +26,10 @@ from .values_xlsx import build_values_workbook
 SUMMARY_HEADINGS = [
     "Zip", "Category", "Current", "Status", "Shape", "Vintages", "Report month", "TermSteps with an LGD",
     "Σ exposure at default (R)", "Discount rate", "Original LGD", "LGD exponential", "LGD log-normal",
-    "LGD log-logistic", "LGD selected", "Change", "λ", "μ", "σ", "α", "β", "Months in the fit",
+    "LGD log-logistic", "LGD selected", "Final LGD", "Change", "λ", "μ", "σ", "α", "β", "Months in the fit",
     "Parameters on a bound", "Checks not passed", "Computed at"]
-_SUMMARY_FMT = {7: "int", 8: "money", 9: "pct", 16: "num", 17: "num", 18: "num", 19: "num", 20: "num",
-                21: "int", 23: "int"}          # every other number: lgd
+_SUMMARY_FMT = {7: "int", 8: "money", 9: "pct", 17: "num", 18: "num", 19: "num", 20: "num", 21: "num",
+                22: "int", 24: "int"}          # every other number: lgd
 
 
 def _long_table(wb, f, name, title, items, columns, key) -> None:
@@ -71,8 +71,10 @@ def _fill(wb, project_name, scenario_name, items) -> None:
     # ------------------------------------------------------------ Summary
     ws = wb.add_worksheet("Summary")
     ws.write_string(0, 0, f"{project_name}, {scenario_name}: results for every cohort", f["title"])
-    ws.write_string(1, 0, "Exposure-weighted figures over all observed TermSteps of each cohort. The other sheets hold "
-                          "every cohort's full tables, with Zip and Category in the first two columns for filtering.",
+    ws.write_string(1, 0, "Exposure-weighted figures over all observed TermSteps of each cohort; the Final LGD (after the "
+                          "hand-over fix) over the own-row TermSteps within the Target, and Change is Final less "
+                          "Original. The other sheets hold every cohort's full tables, with Zip and Category in the "
+                          "first two columns for filtering.",
                     f["note"])
     write_headings(ws, 3, SUMMARY_HEADINGS, f["head"], 48)
     for i, it in enumerate(items):
@@ -80,7 +82,7 @@ def _fill(wb, project_name, scenario_name, items) -> None:
         cfg, avg = res.config, res.averages
         row = [it["zip"], it["category"], "" if it["stale"] else "yes", cfg["status"], cfg["shape_label"],
                vintage_text(cfg), cfg["report_month"], res.n, avg["exposure_total"], cfg["rate"], avg["lgd_orig"],
-               avg["lgd_exp"], avg["lgd_logn"], avg["lgd_ll"], avg["lgd_selected"], avg["change"], cfg["lam"],
+               avg["lgd_exp"], avg["lgd_logn"], avg["lgd_ll"], avg["lgd_selected"], avg["lgd_final"], avg["change"], cfg["lam"],
                cfg["mu"], cfg["sigma"], cfg["alpha"], cfg["beta"], cfg["fit_points"], cfg["on_bound"],
                len(res.warnings), it.get("computed_at") or ""]
         write_cells(ws, 4 + i, row, lambda c: f[_SUMMARY_FMT.get(c, "lgd")])

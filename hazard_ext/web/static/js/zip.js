@@ -323,8 +323,8 @@ export async function zipView(pid, did, sid, ctx) {
 
   const summit = h("div", { class: "summit" },
     h("div", { class: "headline" },
-      h("div", { class: "over" }, "Selected LGD \u00b7 exposure-weighted"),
-      lgdSplit(avg.lgd_selected, avg.lgd_orig),
+      h("div", { class: "over" }, "Final LGD \u00b7 exposure-weighted"),
+      lgdSplit(avg.lgd_final, avg.lgd_orig),
       h("div", null,
         h("span", { class: "sw" }), " ",
         h("b", null, cfg.shape_label), h("span", { class: "mut" }, " selected by scenario")),
@@ -335,7 +335,10 @@ export async function zipView(pid, did, sid, ctx) {
           h("span", { class: "k" }, fmt.signed10(avg.change))),
         h("div", null, h("span", { class: "k" }, "Original LGD"),
           h("span", { class: "delta" }, fmt.lgd7(avg.lgd_orig)),
-          h("span", { class: "k" }, "risk suite, no extension")))),
+          h("span", { class: "k" }, "risk suite, no extension")),
+        h("div", null, h("span", { class: "k" }, "Before the hand-over fix"),
+          h("span", { class: "delta" }, fmt.lgd7(avg.lgd_selected)),
+          h("span", { class: "k" }, "selected shape, own row then derived")))),
     lgdRail(marks, avg.lgd_orig));
   summit.querySelector(".sw").style.background = selShape.color;
 
@@ -588,9 +591,17 @@ export async function zipView(pid, did, sid, ctx) {
     { label: "Balance factor (TermStep 1 curve)", key: "balance_factor", num: true, fmt: fmt.lgd },
     { label: "Own-row LGD (Results)", key: "lgd_own", num: true, fmt: fmt.lgd },
     { label: "Derived LGD (TermStep 1 rolled forward)", key: "lgd_derived", num: true, fmt: fmt.lgd },
-    { label: "LGD FINAL", key: "lgd_final", num: true, fmt: fmt.lgd, cls: "sel" },
+    { label: "LGD before hand-over fix", key: "lgd_before_fix", num: true, fmt: fmt.lgd },
     { label: "Source", key: "source" },
     { label: "Own row less derived", key: "own_less_derived", num: true, fmt: fmt.lgd },
+    { label: "Exposure at default (own rows)", key: "exposure", num: true, fmt: fmt.money },
+    { label: "Credibility weight", key: "cred_weight", num: true, fmt: fmt.num },
+    { label: "Ramp weight", key: "ramp_weight", num: true, fmt: fmt.num },
+    { label: "Blend weight w", key: "blend_weight", num: true, fmt: fmt.num },
+    { label: "Blended LGD", key: "lgd_blended", num: true, fmt: fmt.lgd },
+    { label: "LGD FINAL (blend + isotonic)", key: "lgd_final", num: true, fmt: fmt.lgd, cls: "sel" },
+    { label: "Isotonic adjustment (bp)", key: "iso_adjust_bp", num: true, fmt: fmt.num },
+    { label: "Step after (bp)", key: "step_after_bp", num: true, fmt: fmt.num },
   ], columnsToRows(L), {
     rowClass: (r) => (r.source === "Derived" ? "derived" : ""),
     elide: { head: 16, tail: 3, label: (a, b, n) => `TermSteps ${a}\u2013${b} \u00b7 ${n} rows` },

@@ -35,9 +35,20 @@ LGD_TS_COLUMNS = [
     ("balance_factor", "Balance factor (TermStep 1 curve)", "lgd"),
     ("lgd_own", "Own-row LGD (Results)", "lgd"),
     ("lgd_derived", "Derived LGD (TermStep 1 rolled forward)", "lgd"),
-    ("lgd_final", "LGD FINAL", "lgd"),
+    ("lgd_before_fix", "LGD before hand-over fix (own row, else derived)", "lgd"),
     ("source", "Source", "text"),
     ("own_less_derived", "Own row less derived", "lgd"),
+    ("exposure", "Exposure at default (own rows)", "money"),
+    ("cred_weight", "Credibility weight", "num"),
+    ("ramp_weight", "Ramp weight", "num"),
+    ("blend_weight", "Blend weight w", "num"),
+    ("lgd_blended", "Blended LGD", "lgd"),
+    ("iso_weight", "Isotonic weight", "sci"),
+    ("lgd_final", "LGD FINAL (blend + isotonic)", "lgd"),
+    ("iso_adjust_bp", "Isotonic adjustment (bp)", "bp"),
+    ("step_before_bp", "Step before (bp)", "bp"),
+    ("step_after_bp", "Step after (bp)", "bp"),
+    ("never_falls", "LGD FINAL never falls?", "text"),
 ]
 
 FIT_COLUMNS = [
@@ -59,6 +70,8 @@ PARAM_LABELS = [
     ("max_bucket", "Extension horizon, MaxBucket (months)"),
     ("target_ts", "Target TermStep"),
     ("shape", "Tail shape (exp, logn, ll)"),
+    ("cred_pct", "Hand-over: full credibility at (% of TS1 exposure)"),
+    ("ramp", "Hand-over: ramp length (TermSteps)"),
 ]
 
 CONFIG_LABELS = [
@@ -93,15 +106,19 @@ CONFIG_LABELS = [
     ("shape_label", "Selected shape"),
     ("level_ts1_selected", "Level of the selected shape on TermStep 1"),
     ("balance_factor_target", "Balance factor at the Target TermStep"),
+    ("own_n", "Own-row TermSteps within the Target (the hand-over point)"),
+    ("lgd_ts1_final", "LGD at TermStep 1, final (after hand-over fix)"),
+    ("fix_falls", "TermSteps where LGD FINAL falls (should be 0)"),
 ]
 
 AVERAGE_LABELS = [
+    ("lgd_final", "Final LGD (after hand-over fix, own-row TermSteps)"),
     ("lgd_orig", "Original LGD"),
     ("lgd_exp", "LGD exponential"),
     ("lgd_logn", "LGD log-normal"),
     ("lgd_ll", "LGD log-logistic"),
     ("lgd_selected", "LGD selected"),
-    ("change", "Change (selected less original)"),
+    ("change", "Change (final less original)"),
 ]
 
 

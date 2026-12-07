@@ -8,7 +8,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from hazard_ext.engine.core import EngineError, compute
+from hazard_ext.engine.core import EngineError, compute, isotonic_up
 from hazard_ext.engine.fit import BOX, fit_shape, shape_values
 from hazard_ext.engine.params import Params
 
@@ -38,17 +38,78 @@ def test_every_termstep_matches_workbook():
         assert res.results[key].tolist() == g[key], key
     for key in ("lgd_orig", "lgd_exp", "lgd_logn", "lgd_ll"):
         np.testing.assert_allclose(res.results[key], g[key], rtol=0, atol=1e-9, err_msg=key)
-    for key in ("lgd_final", "balance_factor"):
+    for key in ("lgd_before_fix", "balance_factor"):
         np.testing.assert_allclose(res.lgd_ts[key], g[key], rtol=0, atol=1e-9, err_msg=key)
+
+
+def test_handover_fix_matches_workbook():
+    """LGD_Target I:S and AvgFix, against the figures Excel saved in the workbook."""
+    g = GOLDEN["zip11_default_loglogistic_handover"]
+    res = compute(load_zip("11"), Params(shape="ll"))
+    for key in ("cred_weight", "ramp_weight", "blend_weight", "lgd_blended", "lgd_final"):
+        np.testing.assert_allclose(res.lgd_ts[key], g[key], rtol=0, atol=1e-10, err_msg=key)
+    assert res.averages["lgd_final"] == pytest.approx(g["lgd_final_avg"], abs=1e-10)
+    assert res.averages["change"] == pytest.approx(g["change"], abs=1e-10)
+    assert res.config["lgd_ts1_final"] == pytest.approx(g["lgd_ts1_final"], abs=1e-10)
+    assert (res.config["own_n"], res.config["fix_falls"]) == (g["own_n"], g["fix_falls"])
 
 
 def test_lgd_to_target_uses_own_rows_then_derived(zip44):
     res = compute(zip44, Params())
     L, n = res.lgd_ts, res.n
     assert (L["source"][:n] == "Own row").all() and (L["source"][n:] == "Derived").all()
-    np.testing.assert_array_equal(L["lgd_final"][:n], res.results["lgd_selected"])
+    np.testing.assert_array_equal(L["lgd_before_fix"][:n], res.results["lgd_selected"])
     # TermStep 1 rolled forward from itself is its own LGD
     assert L["lgd_derived"][0] == pytest.approx(res.results["lgd_selected"][0], abs=1e-12)
+
+
+@pytest.mark.parametrize("target,mb", [(300, 420), (360, 420), (420, 420)])
+def test_final_lgd_never_falls_and_derived_rows_hold(zip11, target, mb):
+    """Past the observed TermSteps the derived rows keep their own LGD (weight 1e30); every own
+    row is blended by w and the result never falls."""
+    res = compute(zip11, Params(shape="ll", target_ts=target, max_bucket=mb))
+    L, m = res.lgd_ts, res.config["own_n"]
+    ok = np.isfinite(L["lgd_final"])
+    assert (np.diff(L["lgd_final"][ok]) >= -1e-12).all() and res.config["fix_falls"] == 0
+    assert m == min(res.n, target) and L["blend_weight"][m - 1] == 0      # the last own row is fully derived
+    w = L["blend_weight"][:m]
+    np.testing.assert_allclose(L["lgd_blended"][:m], w * L["lgd_own"][:m] + (1 - w) * L["lgd_derived"][:m], atol=1e-15)
+    if target > m:
+        der = L["lgd_derived"][m:]
+        if (np.diff(der[np.isfinite(der)]) >= 0).all():
+            np.testing.assert_allclose(L["lgd_final"][m:][np.isfinite(der)], der[np.isfinite(der)], atol=1e-12)
+
+
+def _pava(y, w):
+    """Textbook pool-adjacent-violators, as an independent check of isotonic_up."""
+    blocks = []
+    for yi, wi in zip(y, w):
+        blocks.append([yi, wi, 1])
+        while len(blocks) > 1 and blocks[-2][0] > blocks[-1][0]:
+            b = blocks.pop()
+            a = blocks.pop()
+            sw = a[1] + b[1]
+            blocks.append([(a[0] * a[1] + b[0] * b[1]) / sw, sw, a[2] + b[2]])
+    return np.concatenate([[m] * c for m, _, c in blocks])
+
+
+@pytest.mark.parametrize("seed", range(20))
+def test_isotonic_up_equals_textbook_pava(seed):
+    rng = np.random.default_rng(seed)
+    n = int(rng.integers(1, 80))
+    y = np.cumsum(rng.normal(0.001, 0.01, n))
+    w = rng.uniform(1e6, 1e10, n)
+    out = isotonic_up(y, w)
+    assert (np.diff(out) >= -1e-15).all()
+    np.testing.assert_allclose(out, _pava(y, w), rtol=0, atol=1e-13)
+    assert float((w * out).sum()) == pytest.approx(float((w * y).sum()), rel=1e-12)   # pooling keeps the weighted total
+
+
+def test_isotonic_up_keeps_an_increasing_series_and_pools_a_dip():
+    np.testing.assert_array_equal(isotonic_up([0.1, 0.2, 0.3], [1, 1, 1]), [0.1, 0.2, 0.3])
+    np.testing.assert_allclose(isotonic_up([0.5, 0.3, 0.6], [1, 3, 1]), [0.35, 0.35, 0.6])
+    # a heavy (derived) point stays where it is and the light points move to it
+    np.testing.assert_allclose(isotonic_up([0.9, 0.8], [1.0, 1e30]), [0.8, 0.8])
 
 
 def test_original_lgd_is_running_maximum(zip44):

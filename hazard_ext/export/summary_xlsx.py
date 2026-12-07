@@ -32,13 +32,13 @@ SERIES_COLOURS = ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4", "#00830
 SUMMARY_HEADINGS = [
     "Zip", "Category", "Scenario", "Out of date", "Status", "Shape", "Vintages", "Report month", "Discount rate",
     "Σ exposure at default (R)", "TermSteps with an LGD", "Target TermStep", "MaxBucket", "MinExposure (R)",
-    "Original LGD", "LGD exponential", "LGD log-normal", "LGD log-logistic", "LGD selected", "Change",
+    "Original LGD", "LGD exponential", "LGD log-normal", "LGD log-logistic", "LGD selected", "Final LGD", "Change",
     "λ", "μ", "σ", "α", "β", "Half-life (months)", "Months in the fit", "Parameters on a bound",
     "Max own less derived", "Balance factor at Target", "Checks not passed", "Computed at",
-    "Vintages kept", "Vintages in data", "Share of balance kept"]
-_SUMMARY_LGD_COLS = set(range(14, 20)) | {28, 29}
-_SUMMARY_FMT = {8: "pct", 9: "money", 13: "money", 20: "num", 21: "num", 22: "num", 23: "num", 24: "num",
-                25: "num", 34: "pct"}
+    "Vintages kept", "Vintages in data", "Share of balance kept", "TermSteps where final LGD falls"]
+_SUMMARY_LGD_COLS = set(range(14, 21)) | {29, 30}
+_SUMMARY_FMT = {8: "pct", 9: "money", 13: "money", 21: "num", 22: "num", 23: "num", 24: "num", 25: "num",
+                26: "num", 35: "pct"}
 
 
 def _wavg(w: np.ndarray, x: np.ndarray) -> float:
@@ -73,7 +73,8 @@ def _fill(wb, project_name, items, applied, k_max) -> None:
     # ============================================================== Summary
     ws = wb.add_worksheet("Summary")
     ws.write_string(0, 0, f"LGD tail extension: {project_name}", f["title"])
-    ws.write_string(1, 0, "One row per zip and scenario. LGDs are weighted by the exposure at default of each TermStep.",
+    ws.write_string(1, 0, "One row per zip and scenario. LGDs are weighted by the exposure at default of each TermStep; "
+                          "the Final LGD (after the hand-over fix) over the own-row TermSteps within the Target.",
                     f["note"])
     write_headings(ws, 3, SUMMARY_HEADINGS, f["head"], 48)
 
@@ -86,11 +87,11 @@ def _fill(wb, project_name, items, applied, k_max) -> None:
         row = [it["zip"], it["category"], it["scenario"], "yes" if it["stale"] else "", cfg["status"],
                cfg["shape_label"], vintage_text(cfg), cfg["report_month"], cfg["rate"], avg["exposure_total"], res.n,
                cfg["target_ts"], cfg["max_bucket"], cfg["min_exposure"], avg["lgd_orig"], avg["lgd_exp"],
-               avg["lgd_logn"], avg["lgd_ll"], avg["lgd_selected"], avg["change"], cfg["lam"], cfg["mu"],
+               avg["lgd_logn"], avg["lgd_ll"], avg["lgd_selected"], avg["lgd_final"], avg["change"], cfg["lam"], cfg["mu"],
                cfg["sigma"], cfg["alpha"], cfg["beta"], cfg["half_life"], cfg["fit_points"], cfg["on_bound"],
                float(np.nanmax(np.abs(L["own_less_derived"]))) if np.isfinite(L["own_less_derived"]).any() else None,
                cfg["balance_factor_target"], len(res.warnings), it["computed_at"],
-               cfg["cohorts_included"], cfg["cohorts_total"], cfg["exposure_share"]]
+               cfg["cohorts_included"], cfg["cohorts_total"], cfg["exposure_share"], cfg["fix_falls"]]
         write_cells(ws, 4 + i, row, summary_fmt)
     ws.set_column(0, 2, 18)
     ws.set_column(3, len(SUMMARY_HEADINGS) - 1, 13)
@@ -99,9 +100,10 @@ def _fill(wb, project_name, items, applied, k_max) -> None:
 
     # ============================================================ LGD_by_TS
     ws = wb.add_worksheet("LGD_by_TS")
-    heads = ["Zip", "Scenario", "TermStep", "Source", "LGD final", "Own-row LGD", "Derived LGD",
-             "Own row less derived", "Balance factor"]
-    keys = ["lgd_final", "lgd_own", "lgd_derived", "own_less_derived", "balance_factor"]
+    heads = ["Zip", "Scenario", "TermStep", "Source", "LGD final", "LGD before hand-over fix", "Blended LGD",
+             "Blend weight w", "Own-row LGD", "Derived LGD", "Own row less derived", "Balance factor"]
+    keys = ["lgd_final", "lgd_before_fix", "lgd_blended", "blend_weight", "lgd_own", "lgd_derived",
+            "own_less_derived", "balance_factor"]
     write_headings(ws, 0, heads, f["head"], 40)
     r = 1
     for it in items:
@@ -143,7 +145,7 @@ def _fill(wb, project_name, items, applied, k_max) -> None:
     base_name = scenarios[0] if scenarios else ""
     ws.write_string(0, 0, f"Each scenario against \"{base_name}\" (the first scenario). Negative = lower LGD than the "
                           f"base scenario.", f["note"])
-    heads = ["Zip", "Scenario", "Base scenario", "LGD selected (weighted)", "Base LGD selected (weighted)",
+    heads = ["Zip", "Scenario", "Base scenario", "Final LGD (weighted)", "Base final LGD (weighted)",
              "Difference (weighted)", "Largest difference by TermStep", "At TermStep"]
     write_headings(ws, 2, heads, f["head"], 40)
     by_key = {(it["zip"], it["scenario"]): it for it in items}
@@ -157,8 +159,8 @@ def _fill(wb, project_name, items, applied, k_max) -> None:
         n = min(len(a.lgd_ts["ts"]), len(b.lgd_ts["ts"]))
         d = np.asarray(a.lgd_ts["lgd_final"][:n]) - np.asarray(b.lgd_ts["lgd_final"][:n])
         k = int(np.nanargmax(np.abs(d))) if n and np.isfinite(d).any() else 0
-        row = [it["zip"], it["scenario"], base_name, a.averages["lgd_selected"], b.averages["lgd_selected"],
-               a.averages["lgd_selected"] - b.averages["lgd_selected"], float(d[k]) if n else None, k + 1 if n else None]
+        row = [it["zip"], it["scenario"], base_name, a.averages["lgd_final"], b.averages["lgd_final"],
+               a.averages["lgd_final"] - b.averages["lgd_final"], float(d[k]) if n else None, k + 1 if n else None]
         write_cells(ws, r, row, lambda c: f["int"] if c == 7 else f["lgd"])
         delta_series.append((f"{it['zip']} | {it['scenario']} less {base_name}", d))
         r += 1

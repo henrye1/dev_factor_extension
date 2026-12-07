@@ -43,6 +43,13 @@ export const FIELDS = [
     hint: "Extension horizon: recoveries are counted to this month." },
   { group: "Horizon", name: "target_ts", label: "TargetTS", kind: "int", def: "300",
     hint: "LGD is produced for TermStep 1 to this TermStep." },
+
+  { group: "Hand-over", name: "cred_pct", label: "Full credibility at", kind: "float", def: "0.10",
+    brief: "Share of TermStep 1’s exposure at which an own row is fully credible.",
+    hint: "A share, not a percentage: 0.10 = an own row is fully credible once its exposure reaches "
+          + "10% of TermStep 1’s. Thinner rows lean on TermStep 1’s curve instead." },
+  { group: "Hand-over", name: "ramp", label: "Ramp length", kind: "int", def: "12",
+    hint: "The own rows blend into the derived LGD over this many TermSteps before the last own row." },
 ];
 
 const LABELS = { vintage_years: "Vintage years" };
@@ -52,6 +59,7 @@ const GROUP_NOTE = {
   Data: "Which rows and months feed the model",
   Tail: "How the curve is fitted and anchored",
   Horizon: "How far the tail is extended",
+  "Hand-over": "How the own rows blend into the derived tail",
 };
 
 /** Defaults a field's placeholder and hint quote back, so the form can say what blank means. */
@@ -184,7 +192,7 @@ function read(f, el) {
 // Override form: each field has a tick box; `values()` returns only the ticked ones.
 export function paramForm(base, ctx, { override = null, readOnly = false } = {}) {
   // One card per group. Ten settings in one undifferentiated grid reads as ten unrelated
-  // knobs; in three named groups it reads as the three decisions it actually is.
+  // knobs; in four named groups it reads as the four decisions it actually is.
   const root = h("div", { class: "paramgroups" });
   const controls = new Map();
   const ticks = new Map();

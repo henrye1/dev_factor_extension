@@ -54,11 +54,11 @@ then writes the values workbook next to the zip. The options are the ten setting
    owner (also manage members). An administrator creates user accounts under *Users*.
 2. **Zips.** Drop the debug zips on the project page. Each becomes a zip named after its
    `Category1` (VB44, VBALL and so on). The run-off structure is tested on upload.
-3. **Scenario.** A scenario is a named set of the ten Control-sheet settings. It applies to
+3. **Scenario.** A scenario is a named set of the twelve Control-sheet settings. It applies to
    every zip. Any zip can be given its own value for any setting under *Per-zip overrides*.
 4. **Run.** *Save and run all zips* on the scenario, or *Run all scenarios* on the project.
    A failure on one zip is reported against that zip and does not stop the others.
-5. **Results.** The project page shows exposure-weighted selected LGD for every zip and
+5. **Results.** The project page shows the exposure-weighted Final LGD for every zip and
    scenario. Select a figure to open that zip: headline LGD under each shape, the model
    status and its checks, the fitted shape parameters, six charts, the Results,
    LGD-to-Target and Fit tables, and the downloads.
@@ -89,10 +89,28 @@ One setting for each input on the workbook's Control sheet. The workbook's two v
 | Extension horizon, MaxBucket | `max_bucket` | 420 | Recoveries are counted to this month since default |
 | Target TermStep | `target_ts` | 300 | LGD is produced for TermStep 1 to this; it cannot be beyond MaxBucket |
 | Tail shape | `shape` | `logn` | `exp` exponential, `logn` log-normal, `ll` log-logistic |
+| Hand-over: full credibility at | `cred_pct` | 0.10 | An own row is fully credible once its exposure is this share of TermStep 1's; thinner rows blend towards the derived LGD |
+| Hand-over: ramp length | `ramp` | 12 | The own rows blend into the derived LGD over this many TermSteps before the last own row |
 | (not on the workbook) | `event_type` | empty | EventType in the run-off data; empty = the first one, which is what the workbook always uses |
 
-A scenario holds these ten. A per-zip override inside a scenario can set any of them
+A scenario holds these twelve. A per-zip override inside a scenario can set any of them
 differently for one zip, which is how zips are compared side by side.
+
+### The hand-over fix
+
+Each TermStep up to the Target takes its LGD from its own row while one is observed, and from
+TermStep 1's curve rolled forward beyond. Left alone, the curve jumps or dips where the own rows
+hand over to the derived rows. The fix, as on the workbook's LGD_Target columns I to S:
+
+1. Credibility weight = min(1, sqrt(E(ts) / (`cred_pct` x E(1)))), and 0 for a row with no exposure.
+2. Ramp weight = min(1, (OwnN - ts) / `ramp`), and 0 from the last own row OwnN onwards.
+3. Blended LGD = w x own + (1 - w) x derived, where w is the lower of the two weights.
+4. LGD FINAL = an exposure-weighted isotonic (never-falling) fit of the blended LGD. Derived rows
+   carry weight 1e30, so they stay put and the own rows move to meet them.
+
+The headline **Final LGD** is LGD FINAL weighted by exposure over the own rows within the Target,
+and **Change** is Final less Original. `lgd_selected` is still the selected shape before the fix.
+Results computed before the fix are marked out of date at start-up: run all once per project.
 
 ### The three tail shapes
 
