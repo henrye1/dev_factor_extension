@@ -39,6 +39,10 @@ export async function projectView(pid, ctx) {
   const detail = h("section", { class: "card" });
   let lead = view.lead === "lgd" ? "lgd" : "bp";
 
+  // the headline is the LGD after the hand-over fix; a result stored before the fix has only
+  // the selected shape, and is marked out of date until it is run again
+  const headline = (sm) => (sm.lgd_final_avg == null ? sm.lgd_selected : sm.lgd_final_avg);
+
   const biggestChange = () => Math.max(0.0001, ...matrix.cells
     .filter((c) => c.status === "ok" && c.summary)
     .map((c) => Math.abs(c.summary.change || 0)));
@@ -56,8 +60,8 @@ export async function projectView(pid, ctx) {
       h("div", { class: "card-b" },
         // the number and its change read as a pair: one against each edge of the panel
         h("div", { class: "pair" },
-          h("div", null, h("div", { class: "cap" }, "Selected LGD"),
-            h("div", { class: "lgd" }, fmt.lgd7(sm.lgd_selected))),
+          h("div", null, h("div", { class: "cap" }, "Final LGD"),
+            h("div", { class: "lgd" }, fmt.lgd7(headline(sm)))),
           h("div", { class: "r" }, h("div", { class: "cap" }, "Change"),
             h("div", { class: "chg" }, fmt.bp(sm.change)))),
         h("div", { class: "mut small" },
@@ -111,8 +115,8 @@ export async function projectView(pid, ctx) {
       : c.stale ? ["stale", "STALE", "Inputs changed after this run; re-run to export"]
       : attention ? ["att", "ATTN", "A check on this run needs a look"] : null;
     // five decimals: the fourth is where two scenarios on the same zip part company
-    const first = lead === "bp" ? fmt.bp(sm.change) : fmt.lgd5(sm.lgd_selected);
-    const second = lead === "bp" ? fmt.lgd5(sm.lgd_selected) : fmt.bp(sm.change);
+    const first = lead === "bp" ? fmt.bp(sm.change) : fmt.lgd5(headline(sm));
+    const second = lead === "bp" ? fmt.lgd5(headline(sm)) : fmt.bp(sm.change);
     const ovr = c.has_override
       ? h("span", { class: "tag ovr", title: "This zip has its own value for a setting" }, "OVR") : null;
     box.append(
@@ -122,7 +126,7 @@ export async function projectView(pid, ctx) {
     const bar = h("div", { class: "bar" }, h("i"));
     bar.firstChild.style.width = Math.min(100, (Math.abs(sm.change || 0) / scale) * 100) + "%";
     box.append(bar);
-    box.title = `${d.name} under ${s.name}: ${fmt.lgd7(sm.lgd_selected)}, ${fmt.bp(sm.change)} vs original`;
+    box.title = `${d.name} under ${s.name}: ${fmt.lgd7(headline(sm))}, ${fmt.bp(sm.change)} vs original`;
     td.append(box);
     return td;
   };

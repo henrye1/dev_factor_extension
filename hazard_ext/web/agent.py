@@ -30,6 +30,12 @@ GLOSSARY = """Parameters of a scenario (the JSON key, then what people call it):
   null = InterestRate in debug.json.
 - vintage_years: "last N years of vintages" (an integer), counted back from the report date; null = all vintages.
 - report_date: "report date", a month as "YYYY-MM"; null = the last month in the data.
+- cred_pct: "hand-over credibility", the share of TermStep 1's exposure at which an own row is fully credible, as a
+  fraction (0.10 = 10%). ramp: "hand-over ramp", "ramp length", in TermSteps.
+The hand-over fix: each own-row LGD is blended with TermStep 1's curve rolled forward (weight = the lower of the
+credibility and ramp weights), then an exposure-weighted isotonic fit makes the final LGD non-decreasing, removing
+jumps and dips where the own rows hand over to the derived rows. The headline Final LGD (lgd_final) is after this fix;
+lgd_selected is the selected shape before it.
 There are no overrides of the fitted parameters, no floor, no horizons and no fit-solver switch: the three shapes are
 always fitted to TermStep 1 by the same weighted Levenberg-Marquardt fit as the workbook.
 Zips are also called cohorts or categories; a zip's category is its label (11, 15, 22, 23, 25, 44, ALL).

@@ -29,6 +29,8 @@ class Params(BaseModel):
     max_bucket: int = Field(420, ge=1, le=2000, description="Extension horizon: recoveries are counted to this month")
     target_ts: int = Field(300, ge=1, le=2000, description="LGD is produced for TermStep 1 to this TermStep")
     shape: Literal["exp", "logn", "ll"] = Field("logn", description="Tail shape: exp = exponential, logn = log-normal, ll = log-logistic")
+    cred_pct: float = Field(0.10, gt=0, le=1, description="Hand-over: an own row has full credibility when its exposure is at least this share of TermStep 1's")
+    ramp: int = Field(12, ge=1, le=2000, description="Hand-over: the own rows blend into the derived LGD over this many TermSteps before the last own row")
 
     @model_validator(mode="after")
     def _check(self):

@@ -39,6 +39,7 @@ def _project_state(db: Session, pid: int) -> dict:
         "headline": [{"scenario": s.name, "zip": d.name, "status": r.status if r else "not run",
                       "out_of_date": bool(r and r.stale),
                       "lgd_selected": (r.summary or {}).get("lgd_selected") if r and r.status == "ok" else None,
+                      "lgd_final": (r.summary or {}).get("lgd_final_avg") if r and r.status == "ok" else None,
                       "lgd_orig": (r.summary or {}).get("lgd_orig") if r and r.status == "ok" else None,
                       "shape": (r.summary or {}).get("shape_label") if r and r.status == "ok" else None,
                       "model_status": (r.summary or {}).get("status") if r and r.status == "ok" else None}
@@ -64,12 +65,15 @@ def _result_reader(db: Session, pid: int):
             if 1 <= t <= len(L["ts"]):
                 i = t - 1
                 rows.append({"termstep": t, "lgd_final": L["lgd_final"][i], "source": L["source"][i],
-                             "lgd_own": L["lgd_own"][i], "lgd_derived": L["lgd_derived"][i]})
+                             "lgd_own": L["lgd_own"][i], "lgd_derived": L["lgd_derived"][i],
+                             "lgd_before_fix": (L.get("lgd_before_fix") or [None] * len(L["ts"]))[i],
+                             "blend_weight": (L.get("blend_weight") or [None] * len(L["ts"]))[i]})
         return {"scenario": scenario, "zip": zip_name, "out_of_date": r.stale, "averages": pay["averages"],
                 "config": {k: pay["config"].get(k) for k in ("status", "rate", "lam", "mu", "sigma", "alpha", "beta",
                                                            "on_bound", "report_month", "target_ts", "max_bucket",
                                                            "shape_label", "vintage_filter", "vintage_start",
-                                                           "cohorts_included", "cohorts_total")},
+                                                           "cohorts_included", "cohorts_total", "own_n",
+                                                           "fix_falls", "lgd_ts1_final")},
                 "checks": pay["checks"], "rows": rows, "effective_params": r.effective_params}
     return read
 

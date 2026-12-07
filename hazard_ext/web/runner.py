@@ -70,7 +70,8 @@ def summarise(res: ExtensionResult) -> dict:
     a, c = j["averages"], j["config"]
     return {
         "lgd_orig": a["lgd_orig"], "lgd_exp": a["lgd_exp"], "lgd_logn": a["lgd_logn"], "lgd_ll": a["lgd_ll"],
-        "lgd_selected": a["lgd_selected"], "change": a["change"], "exposure_total": a["exposure_total"],
+        "lgd_selected": a["lgd_selected"], "lgd_final_avg": a["lgd_final"], "change": a["change"],
+        "exposure_total": a["exposure_total"], "fix_falls": c["fix_falls"],
         "shape": c["shape"], "shape_label": c["shape_label"], "status": c["status"],
         "lam": c["lam"], "mu": c["mu"], "sigma": c["sigma"], "alpha": c["alpha"], "beta": c["beta"],
         "rate": c["rate"], "report_month": c["report_month"],
@@ -147,15 +148,22 @@ def mark_stale(db: Session, *, scenario_id: int | None = None, dataset_id: int |
     db.execute(stmt)
 
 
+def before_handover_fix(summary: dict | None) -> bool:
+    """True for a result computed before the hand-over fix was added (2 December 2026): its final
+    LGD has no blend or isotonic correction. It can be recomputed as it stands."""
+    s = summary or {}
+    return bool(s) and "lgd_final_avg" not in s
+
+
 def migrate_slim(session_factory) -> dict:
-    """One-off data migration for the slim model (20 November 2026). Idempotent and cheap, so it
-    runs at every start.
+    """Data migration for the slim model (20 November 2026, extended 2 December 2026). Idempotent
+    and cheap, so it runs at every start.
 
     - the old ``method`` becomes ``shape`` (1 exponential, 3 log-normal; the power law, 2, is gone
       and falls back to the default shape);
     - a MinExposure stated as a percentage is dropped, so the Rand default applies;
     - every retired parameter is removed from scenarios and per-zip overrides;
-    - every result computed by the old model is marked out of date.
+    - every result computed by the old model, or before the hand-over fix, is marked out of date.
     """
     from ..engine.params import RETIRED
     shapes = {1: "exp", 3: "logn"}
@@ -175,7 +183,7 @@ def migrate_slim(session_factory) -> dict:
                 row.params = clean(row.params)
                 cleaned += 1
         for r in db.execute(select(Result).where(Result.status == "ok", Result.stale.is_(False))).scalars():
-            if is_legacy_summary(r.summary):
+            if is_legacy_summary(r.summary) or before_handover_fix(r.summary):
                 r.stale = True
                 stale += 1
         db.commit()

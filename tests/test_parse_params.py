@@ -89,6 +89,7 @@ def test_defaults_match_the_workbook():
     p = Params()
     assert (p.max_bucket, p.target_ts, p.min_exposure, p.window, p.fit_start, p.shape) == (420, 300, 100_000_000, 12, 24, "logn")
     assert p.rate is None and p.vintage_years is None and p.report_date is None and p.event_type is None
+    assert (p.cred_pct, p.ramp) == (0.10, 12)
 
 
 def test_per_zip_change_wins_over_scenario():
@@ -124,6 +125,7 @@ def test_report_date_is_a_month(text, ok):
 @pytest.mark.parametrize("bad", [
     {"window": 10 ** 30}, {"rate": float("nan")}, {"min_exposure": float("nan")}, {"event_type": "x" * 500},
     {"report_date": "Dec 2025"}, {"report_date": "2025-13"}, {"vintage_years": 0},
+    {"cred_pct": 0}, {"cred_pct": 1.5}, {"ramp": 0},
 ])
 def test_parameters_are_bounded_and_finite(bad):
     with pytest.raises(ValueError):

@@ -226,6 +226,8 @@ def test_result_equals_the_engine(world):
     assert r["payload"]["config"]["mu"] == pytest.approx(expect.config["mu"]) and r["summary"]["sigma"] == pytest.approx(expect.config["sigma"])
     assert r["summary"]["vintages"] == "" and r["payload"]["config"]["vintage_first"] == "2018-06"
     assert r["summary"]["lgd_selected"] == pytest.approx(expect.averages["lgd_selected"], abs=1e-12)
+    assert r["summary"]["lgd_final_avg"] == pytest.approx(expect.averages["lgd_final"], abs=1e-12)
+    np.testing.assert_allclose(r["payload"]["lgd_ts"]["lgd_final"], expect.lgd_ts["lgd_final"], atol=1e-12)
     np.testing.assert_allclose(r["payload"]["results"]["lgd_selected"], expect.results["lgd_selected"], atol=1e-12)
     assert len(r["payload"]["lgd_ts"]["lgd_final"]) == 360
     assert r["effective_params"]["max_bucket"] == 480
@@ -427,6 +429,11 @@ def test_values_workbook(world):
     assert ws.cell(row=2, column=1 + 50).value == pytest.approx(e.R[1, 50], abs=1e-15)
     assert ws.cell(row=1 + 49, column=1 + 10).value is None           # b < ts stays blank
     assert len(wb["Charts"]._charts) == 2
+    lt = wb["LGD_Target"]
+    heads = [c.value for c in lt[1]]
+    assert heads[heads.index("LGD FINAL (blend + isotonic)")] and "Isotonic adjustment (bp)" in heads
+    col = heads.index("LGD FINAL (blend + isotonic)") + 1
+    np.testing.assert_allclose([lt.cell(row=1 + i, column=col).value for i in range(1, 361)], e.lgd_ts["lgd_final"], atol=1e-12)
     text = " ".join(str(c.value) for row in wb["Summary"].iter_rows() for c in row if c.value)
     assert "Model status" in text and "–" not in text
 

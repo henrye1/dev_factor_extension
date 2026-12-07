@@ -9,7 +9,7 @@ from .tables import AVERAGE_LABELS, CONFIG_LABELS, FIT_COLUMNS, LGD_TS_COLUMNS, 
 
 GREEN, ORANGE, GREY = "#5FA93C", "#C2410C", "#A6A6A6"
 # number formats for the Parameters and Derived blocks (anything else is shown as it is)
-VALUE_FMT = {"rate": "pct", "min_exposure": "money", "exposure_share": "pct", "v": "num", "lam": "num", "mu": "num",
+VALUE_FMT = {"rate": "pct", "min_exposure": "money", "cred_pct": "pct", "lgd_ts1_final": "lgd", "exposure_share": "pct", "v": "num", "lam": "num", "mu": "num",
              "sigma": "num", "alpha": "num", "beta": "num", "wsse_exp": "sci", "wsse_logn": "sci", "wsse_ll": "sci",
              "half_life": "num", "logn_peak": "num", "ll_peak": "num", "level_ts1_selected": "sci",
              "balance_factor_target": "num"}
@@ -56,7 +56,7 @@ def _fill(wb, res: ExtensionResult, dataset_name: str, scenario_name: str, filen
     ws.write_string(1, 0, f"Zip: {dataset_name}" + (f"  ({filename})" if filename else "")
                     + f"   |   Scenario: {scenario_name}   |   Status: {cfg['status']}", f["note"])
     r = 3
-    ws.write(r, 0, "Exposure-weighted over all TermSteps", f["bold"])
+    ws.write(r, 0, "Exposure-weighted over all TermSteps (Final LGD: over the own-row TermSteps within the Target)", f["bold"])
     for key, label in AVERAGE_LABELS:
         r += 1
         ws.write(r, 0, label)
@@ -124,10 +124,12 @@ def _fill(wb, res: ExtensionResult, dataset_name: str, scenario_name: str, filen
     wsc.insert_chart("A3", ch)
 
     n, T = res.n, len(res.lgd_ts["ts"])
+    rcol = {k: i for i, (k, _, _) in enumerate(RESULT_COLUMNS)}
+    tcol = {k: i for i, (k, _, _) in enumerate(LGD_TS_COLUMNS)}
     ch = wb.add_chart({"type": "scatter", "subtype": "straight"})
-    for name, sheet, col, last, colour, dash in (("Original", "Results", 7, n, GREY, "dash"),
-                                                ("Extended", "Results", 15, n, NAVY, "solid"),
-                                                ("LGD FINAL to Target", "LGD_Target", 4, T, GREEN, "solid")):
+    for name, sheet, col, last, colour, dash in (("Original", "Results", rcol["lgd_orig"], n, GREY, "dash"),
+                                                ("Extended", "Results", rcol["lgd_selected"], n, NAVY, "solid"),
+                                                ("LGD FINAL to Target", "LGD_Target", tcol["lgd_final"], T, GREEN, "solid")):
         ch.add_series({"name": name, "categories": [sheet, 1, 0, last, 0], "values": [sheet, 1, col, last, col],
                        "marker": {"type": "none"}, "line": {"width": 1.75, "color": colour, "dash_type": dash}})
     ch.set_title({"name": "LGD by TermStep"})

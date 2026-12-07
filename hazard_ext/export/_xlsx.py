@@ -31,6 +31,7 @@ FORMAT_SPECS: dict[str, dict] = {
     "num": {"num_format": "0.000000"},
     "sci": {"num_format": "0.000E+00"},
     "tri": {"num_format": "0.00000%"},
+    "bp": {"num_format": "0.0000"},
     "text": {},
 }
 BASE_FONT = {"font_name": "Calibri", "font_size": 10}

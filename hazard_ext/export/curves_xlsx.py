@@ -29,7 +29,8 @@ NOTES = [
      "level that anchors each shape on TermStep 1. Beyond the last credible bucket, RecoveryPct(ts, b) = level(ts) × s(b)."),
     ("Level_by_TermStep", "The level of each shape on every TermStep: Σ observed RecoveryPct over the anchor window ÷ "
      "Σ shape over the window."),
-    ("LGD_by_TermStep", "Final LGD by TermStep per cohort (own row while observed, TermStep 1's curve rolled forward beyond)."),
+    ("LGD_by_TermStep", "Final LGD by TermStep per cohort: own row while observed, TermStep 1's curve rolled forward beyond, "
+     "blended at the hand-over and made non-decreasing by the isotonic fit."),
     ("Marginal_face", "Marginal recovery by month since default: cash in the month as a share of the balance at "
      "default. Our selected extended curve from TermStep 1 per cohort, and the client's applied curve where uploaded."),
     ("Marginal_outstanding", "The same curves as a share of the balance still outstanding at the start of each month "

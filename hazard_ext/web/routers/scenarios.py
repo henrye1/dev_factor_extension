@@ -273,7 +273,8 @@ def series(access: Access = Depends(project_access()), db: Session = Depends(get
             continue
         out.append({"scenario_id": r.scenario_id, "dataset_id": r.dataset_id, "stale": r.stale,
                     "ts": list(range(1, len(final) + 1)), "lgd_final": final,
-                    "lgd_selected_avg": (r.summary or {}).get("lgd_selected")})
+                    "lgd_selected_avg": (r.summary or {}).get("lgd_selected"),
+                    "lgd_final_avg": (r.summary or {}).get("lgd_final_avg")})
     return out
 
 
